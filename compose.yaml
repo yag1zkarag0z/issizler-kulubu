@@ -1,0 +1,36 @@
+services:
+  web:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:8000"
+    environment:
+      CONTACT_EMAIL: ${CONTACT_EMAIL:-}
+      SITE_OPERATOR: ${SITE_OPERATOR:-}
+      AUTO_BACKUP: ${AUTO_BACKUP:-1}
+      BACKUP_RETENTION: ${BACKUP_RETENTION:-7}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_DAILY_LIMIT: ${SMTP_DAILY_LIMIT:-200}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      DEMO: ${DEMO:-0}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      PUBLIC_URL: ${PUBLIC_URL:-http://127.0.0.1:3000}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health',timeout=3)"]
+      interval: 60s
+      retries: 3
+      timeout: 5s
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+    volumes:
+      - dictionary:/app/data
+volumes:
+  dictionary:

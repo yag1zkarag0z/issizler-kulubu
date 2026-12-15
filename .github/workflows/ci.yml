@@ -1,0 +1,43 @@
+name: Forum
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: pip install -r api/requirements-test.txt
+      - run: python -m pytest -q tests
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      - run: docker compose config --quiet
+      - run: python -m scripts.load_smoke
+      - name: Browser tests in isolated demo
+        env:
+          DATA_DIR: .cache/club-test
+          DEMO: "1"
+          PYTHON: python
+        run: |
+          python -m api.serve &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:3000/api/health
+          node scripts/club-smoke.mjs
+          node scripts/smoke.mjs --write
+      - name: Build container and check persisted database
+        run: |
+          docker compose up -d --build --wait --wait-timeout 100
+          docker compose exec -T web python -c "from pathlib import Path; assert Path('data/forum.db').is_file(); Path('data/.test').touch()"
+          docker compose restart web
+          docker compose up -d --wait --wait-timeout 100
+          docker compose exec -T web python -c "from pathlib import Path; assert Path('data/.test').exists()"
+          curl --fail http://127.0.0.1:3000/api/health
+      - if: always()
+        run: docker compose down

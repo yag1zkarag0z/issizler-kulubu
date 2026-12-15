@@ -1,0 +1,26 @@
+# İşsizler Kulübü işletim notları
+
+## İlk kurulum
+
+1. Paketi yeni klasöre açın. Örnek veritabanı ve sunucunun gizli ayarları pakete dahil değildir. Python 3.12 ile `python -m pip install -r api/requirements.txt` çalıştırın. Hazır arayüz `out` içinde bulunur. Kaynak değişirse Node.js 24 ile `npm ci` ve `npm run build` çalıştırın.
+2. `.env.example` dosyasından özel bir `.env` hazırlayın. Canlıya ait yeni ve kalıcı bir veri dizini seçin. `DEMO=0` önceki verileri silmez. Üretimde `ENVIRONMENT=production`, `PUBLIC_URL=https://alan-adiniz`, `SITE_OPERATOR` ve `CONTACT_EMAIL` değerlerini doldurun. Yerel sunucu varsayılan olarak 127.0.0.1 üzerinde çalışır. İnternete açmadan önce alan adını, HTTPS ve yenilemeyi yapılandırın.
+3. SMTP göndericisini ve kimlik bilgilerini girin. Google isteğe bağlıdır. [Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect) üzerinden web istemcisi oluştururken geri dönüş adresini `PUBLIC_URL` sonuna `/api/google/callback` ekleyerek belirleyin. `GOOGLE_CLIENT_ID` ve `GOOGLE_CLIENT_SECRET` yalnızca sunucuya verilir. Aynı adresle kayıtlı yerel hesap otomatik birleştirilmez.
+4. `python -m api.preflight` boş ayarları gösterir. Bu adım DNS, e-posta teslimi, sağlayıcı kimliği ya da yedeklerin başka makineye kopyalandığını doğrulamaz.
+5. `python -m api.serve` ile tek süreci çalıştırın veya kalıcı birimle `docker compose up --build -d` kullanın. İki yöntemi aynı anda başlatmayın. Ters vekilde istek gövdesini en fazla 100.000 baytla sınırlandırın. İstemci adreslerini yalnız güvenilen vekilden kabul edin. Dışarıdan uygulama portuna doğrudan erişim vermeyin. İstemci IP bilgisini ve hız sınırını iki ayrı bağlantıyla sınayın.
+6. Sağlık denetiminde `/api/health`, ana sayfa ve kayıt ekranını kontrol edin. Gerçek bir e-posta ile kayıt, yeniden kod gönderme, parola sıfırlama, oturum kapatma ve anonim yazı senaryolarını çalıştırın. İlk yöneticinin e-postasını doğruladıktan sonra sunucuda `python -m api.mod takma_ad` çalıştırın. Yetkiyi almak için sonuna `--revoke` ekleyin. Her iki işlem de açık oturumları sonlandırır. Docker kurulumunda komutun önüne `docker compose exec web` ekleyin.
+7. Depolama, transfer, e-posta, yedek ve sunucu maliyeti için harcama bildirimleri kurun. SMTP sınırı günlük denemeleri sayar. Sağlayıcının tamamı için harcama sınırı oluşturmaz.
+
+## Yedek ve geri dönüş
+
+- SQLite kullanılırken başlangıçta ve ardından her saat bakım çalışır. UTC günü başına ilk çalışmada `data/backups/forum-YYYYMMDD.sqlite3` oluşturulur. `AUTO_BACKUP=1` varsayılandır. `BACKUP_RETENTION` son kaç günlük dosyanın tutulacağını belirler. Varsayılan 7 dosyadır. `DATA_DIR` ve `BACKUP_DIR` web kökünün dışında olmalıdır. Aynı disk arızasına karşı ayrı ve şifreli bir kopya gereklidir.
+- Güncellemeden önce yazmayı durdurun. Önceki uygulama sürümünü ve ayrı bir doğrulanmış yedeği saklayın. `python -m api.maintenance` aynı günün otomatik yedeğini yeniler. Eski kopyayı ayrıca koruyun. Başlangıçta tablolar eklenir ve şema sürümleri uygulanır. Geçiş 1 indeksleri, geçiş 2 kayıt sırasında çalışan üyelerin ayrımını ve eski şirket yorumlarının anahtarlarını ekler.
+- Boş bir hedefte `python -m api.maintenance --restore data/backups/forum-YYYYMMDD.sqlite3 data/geri.db` çalıştırın. Var olan dosyanın üzerine yazılmaz. Bütünlük, ilişkiler, üye ve içerik sayıları kontrol edilir. Önce ağdan ayrılmış bir kopyada `DATABASE_URL=sqlite:///data/geri.db` ve `DEMO=0` ile açın. Gönderiler, anketler, yanıtlar ve moderasyon kararlarını örnekleyin. Yedekten sonra silinmiş verileri ve eski oturumları yeniden etkinleştirmeden önce düzeltin.
+- Sorun halinde canlı yazmaları durdurup mevcut dosyayı da saklayın. Önceki uygulama ve geçişten önceki yedeği birlikte açın. Geri dönüş aralığındaki yeni işlemleri karşılaştırın. Kontroller sonrası trafiği yönlendirin. Veritabanı veya yedekleri web köküne koymayın.
+- Saatlik temizlik süresi dolmuş oturum, doğrulama ve uzaklaştırma kayıtlarını, 90 günü aşmış bildirimleri temizler. Disk 500 MB altına indiğinde veya bakım hata verdiğinde uygulama günlüğünü izleyin. Günlük ve sağlık denetimlerini harici uyarı sistemine bağlayın. Günlüklerde doğrulama kodu, kullanıcı metni veya giriş bilgisi paylaşmayın.
+
+## Üye talepleri ve moderasyon
+
+- Site içindeki kurallar ve gizlilik metni taslaktır. Gerçek işletmeci, işleme gerekçeleri, hizmet sağlayıcılar, saklama, aktarım ve başvuru süreçlerini [KVKK aydınlatma rehberi](https://www.kvkk.gov.tr/Icerik/2033/Aydinlatma-Yukumlulugu-) ile birlikte inceletin.
+- Başvuruları yayınlanan iletişim adresinde kayda alın. Talebin tarihini, türünü, gerekli en az kimlik doğrulamasını, yapılan işlemi ve yanıtı belgeleyin. Kullanıcıdan şifre ya da giriş kodu istemeyin. Kısıtlı erişimli kayıt ve imha sürelerini işletmeci belirlemelidir.
+- Üye kendi verilerini indirebilir ve hesabını silebilir. Kişinin kimliğine bağlı işlem kayıtları da silinir. Günlük yedeklerin saklama süresi boyunca eski kopyalar kalabilir. İtiraz durumunda kararı mümkünse başka bir moderatör incelemelidir.
+- Hesap uzaklaştırması oturumları kapatır. İçerikler ayrıca kaldırılmadıkça erişilebilir olabilir. Şikâyet üzerinden kaldırılan içerikler geri getirilebilir. Üyenin kendi silme işlemi kalıcıdır.

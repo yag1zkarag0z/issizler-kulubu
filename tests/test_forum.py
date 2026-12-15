@@ -1,0 +1,643 @@
+import os
+import tempfile
+
+from fastapi.testclient import TestClient
+
+temp = tempfile.TemporaryDirectory()
+os.environ.update(
+    DEMO="0",
+    ENVIRONMENT="test",
+    DATA_DIR=temp.name,
+    COGNITO_DOMAIN="",
+    SMTP_HOST="",
+    S3_BUCKET="",
+    REDIS_URL="",
+    AI_URL="",
+    DATABASE_URL=os.getenv("TEST_DATABASE_URL", f"sqlite:///{temp.name}/test.db"),
+)
+
+import pytest
+
+from api import mail
+from api.main import app, limits
+from api.models import Session, User, engine
+
+
+@pytest.fixture(scope="session", autouse=True)
+def setup():
+    with TestClient(app):
+        yield
+    engine.dispose()
+    temp.cleanup()
+
+
+@pytest.fixture(autouse=True)
+def reset_rate_limits():
+    limits.clear()
+
+
+def member(name):
+    client = TestClient(app)
+    credentials = dict(email=name + "@example.com", name=name, password="Test12345!")
+    first = client.post("/api/auth/register", json=credentials)
+    assert first.is_success and first.json()["pending"]
+    code = mail.mailbox(credentials["email"], "verify").read_text()
+    response = client.post("/api/auth/register", json={**credentials, "code": code})
+    assert response.is_success, response.text
+    return client, response.json()["id"]
+
+
+def post(c, **kw):
+    response = c.post(
+        "/api/posts", json={"title": "İş ararken", "body": "Bir görüşme yaptım.", **kw}
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_auth_and_profile():
+    c, uid = member("deneme")
+    credentials = {"email": "deneme@example.com", "password": "Test12345!"}
+    assert (
+        c.post("/api/auth/register", json={**credentials, "name": "deneme"}).status_code
+        == 409
+    )
+    assert c.put(
+        "/api/profile",
+        json=dict(
+            name="deneme",
+            bio="Üye",
+            sector="Sağlık",
+            job="Uzman",
+            seeking="1 ay",
+            level="",
+            avatar="3",
+        ),
+    ).is_success
+    public = c.get(f"/api/users/{uid}").json()
+    assert public["bio"] == "Üye" and "email" not in public
+    assert c.post("/api/logout").is_success
+    assert (
+        c.post("/api/posts", json={"title": "Demo", "body": "Deneme"}).status_code
+        == 401
+    )
+    assert (
+        c.post(
+            "/api/auth/login", json={**credentials, "password": "Wrong1234"}
+        ).status_code
+        == 401
+    )
+    assert c.post("/api/auth/login", json=credentials).is_success
+    assert (
+        c.delete(
+            "/api/account", headers={"origin": "https://other.invalid"}
+        ).status_code
+        == 403
+    )
+    assert c.delete("/api/account").is_success
+    assert c.get(f"/api/users/{uid}").status_code == 404
+
+
+def test_anonymous_and_interactions():
+    a, uid = member("anonbir")
+    b, bid = member("anoniki")
+    pid = post(a, anon=True, category=7, body="Merhaba @anoniki")
+    url = f"/api/posts/{pid}"
+    assert b.get(url).json()[0]["user"] is None
+    assert not b.get(f"/api/posts?author={uid}").json()["posts"]
+    assert b.get("/api/posts?category=7&q=İş").json()["posts"][0]["id"] == pid
+    assert b.get("/api/posts?category=8").json()["posts"] == []
+    assert "anonbir" not in b.get("/api/inbox").text
+    assert b.delete(url).status_code == 403
+    assert b.put(url, json={"vote": 1, "saved": True}).is_success
+    assert b.get("/api/posts?scope=saved").json()["posts"][0]["score"] == 1
+    assert b.put(url, json={"vote": -1}).is_success
+    assert a.get(url).json()[0]["score"] == -1
+    reply = post(b, parent=pid)
+    child = post(a, parent=reply, body="Bu da yanıtım.")
+    content = b.get(url).json()
+    assert content[0]["count"] == 2 and content[2]["parent"] == reply
+    assert a.delete("/api/account").is_success
+    assert (
+        b.get(url).json()[0]["deleted"]
+        and b.get(url).json()[1]["id"] == reply
+        and b.get(f"/api/posts/{child}").status_code == 404
+    )
+
+
+def test_moderation():
+    mod, mid = member("yetkili")
+    a, _ = member("yazar")
+    b, _ = member("okur")
+    with Session.begin() as db:
+        db.get(User, mid).mod = True
+    pid = post(a)
+    reply = post(b, parent=pid)
+    assert b.post(f"/api/report/{pid}", json={"text": "Spam"}).is_success
+    assert a.get("/api/reports").status_code == 403
+    rid = mod.get("/api/reports").json()[0]["id"]
+    assert b.post(f"/api/reports/{rid}?action=ban").status_code == 403
+    assert mod.post(f"/api/reports/{rid}?action=ban").is_success
+    assert a.get("/api/home").json()["me"] is None
+    assert b.get(f"/api/posts/{reply}").status_code == 404
+    assert mod.get("/api/reports").json() == []
+    assert mod.get("/api/admin?q=yazar").json()["history"]
+    assert mod.get("/api/admin").json()["removed"][0]["id"] == pid
+    assert b.post(f"/api/admin/restore/{pid}").status_code == 403
+    assert mod.post(f"/api/admin/restore/{pid}").is_success
+    assert b.get(f"/api/posts/{reply}").is_success
+    assert mod.get("/api/admin").json()["removed"] == []
+    assert a.get("/api/home").json()["me"] is None
+
+
+def test_poll_and_private_data():
+    a, uid = member("kariyer")
+    b, bid = member("ziyaretci")
+    assert a.post(f"/api/follow/{bid}").is_success
+    assert a.post(f"/api/message/{bid}", json={"text": "Selam!"}).status_code == 404
+    assert b.get("/api/inbox").json()[0]["text"] == "kariyer seni takip etmeye başladı."
+    day = a.get("/api/home").json()["poll"]["day"]
+    url = f"/api/poll?day_id={day}&choice=1"
+    assert a.post(url).is_success and a.post(url).status_code == 409
+    assert a.get("/api/applications").status_code == 404
+    assert a.post(
+        "/api/salaries", json={"sector": "Tasarım", "job": "UX", "amount": 50000}
+    ).is_success
+    data = b.get("/api/insights").json()
+    assert data["times"] == {} and "user" not in data["salaries"][0]
+
+
+def test_timeline():
+    a, aid = member("gunluk")
+    b, bid = member("yeniden")
+    c, _ = member("takipci")
+    pid = post(a, title="", body="İş arıyorum #İşsizlikGünlüğü", anon=True)
+    url = f"/api/posts/{pid}"
+    assert "sticker" not in c.get(url).json()[0]
+    assert (
+        c.post("/api/posts", json={"body": "test", "sticker": "mesai"}).status_code
+        == 422
+    )
+    assert c.put("/api/photo").status_code == 404
+    assert c.post("/api/ai").status_code == 404
+    assert ["#İşsizlikGünlüğü", 1] in c.get("/api/home").json()["trends"]
+    assert (
+        c.get("/api/posts", params={"q": "#işsizlikgünlüğü"}).json()["posts"][0]["id"]
+        == pid
+    )
+    assert a.put(url, json={"repost": True}).status_code == 422
+
+    assert b.put(url, json={"repost": True}).status_code == 422
+    assert c.post(f"/api/follow/{bid}").is_success
+    assert not c.get("/api/posts?scope=following&sort=new").json()["posts"]
+    assert not c.get(f"/api/posts?author={aid}").json()["posts"]
+    assert not c.get(f"/api/posts?author={bid}").json()["posts"]
+    other = post(b, body="Bugün iş buldum")
+    posts = c.get("/api/posts?scope=following").json()["posts"]
+    assert (
+        posts[0]["id"] == other and "reposts" not in posts[0] and "poll" not in posts[0]
+    )
+
+
+def test_post_poll():
+    from api.models import PostPoll, PostBallot
+
+    a, uid = member("anketci")
+    b, bid = member("oyveren")
+    for options in [
+        ["tek"],
+        ["evet", " "],
+        ["EVET", "evet"],
+        ["İyi", "iyi"],
+        ["x" * 61, "y"],
+        list("abcde"),
+    ]:
+        assert (
+            a.post(
+                "/api/posts",
+                json={"body": "Bu ay mülakata girdin mi?", "poll": options},
+            ).status_code
+            == 422
+        )
+    pid = post(a, body="Bu ay mülakata girdin mi?", poll=[" Evet ", "Hayır"], anon=True)
+    url = f"/api/posts/{pid}"
+    vote = url + "/poll?choice="
+    assert TestClient(app).post(vote + "0").status_code == 401
+    assert (
+        a.post(
+            "/api/posts", json={"body": "cevap", "parent": pid, "poll": ["a", "b"]}
+        ).status_code
+        == 422
+    )
+    assert b.post(vote + "2").status_code == 422
+    assert b.post(vote + "1").json() == {
+        "choice": 1,
+        "options": ["Evet", "Hayır"],
+        "counts": [0, 1],
+    }
+    assert b.post(vote + "0").status_code == 409
+    assert a.get(url).json()[0]["poll"]["choice"] is None
+    assert a.post(vote + "0").json()["counts"] == [1, 1]
+    item = b.get("/api/posts?sort=new").json()["posts"][0]
+    assert item["user"] is None and item["poll"]["choice"] == 1
+    assert b.delete("/api/account").is_success
+    assert a.get(url).json()[0]["poll"]["counts"] == [1, 0]
+    assert a.delete(url).is_success
+    with Session() as db:
+        assert not db.get(PostPoll, pid)
+        assert db.query(PostBallot).filter_by(post=pid).count() == 0
+
+
+def test_account_security():
+    name = "mailtest"
+    email = name + "@example.com"
+    c = TestClient(app)
+    creds = dict(name=name, email=email, password="Test12345!")
+    assert (
+        c.post("/api/auth/register", json={**creds, "website": "bot"}).status_code
+        == 422
+    )
+    assert c.post("/api/auth/register", json=creds).json()["pending"]
+    assert c.get("/api/home").json()["me"] is None
+    code = mail.mailbox(email, "verify").read_text()
+    assert (
+        c.post("/api/auth/register", json={**creds, "code": "bad"}).status_code == 400
+    )
+    assert c.post("/api/auth/register", json={**creds, "code": code}).is_success
+    other = TestClient(app)
+    assert other.post("/api/auth/login", json=creds).is_success
+    assert (
+        c.post(
+            "/api/access/change", json={"current": "wrong", "password": "newPassword"}
+        ).status_code
+        == 400
+    )
+    assert c.post(
+        "/api/access/change",
+        json={"current": creds["password"], "password": "newPassword"},
+    ).is_success
+    assert other.get("/api/home").json()["me"] is None
+    assert c.get("/api/home").json()["me"]["name"] == name
+    assert (
+        other.post("/api/access/forgot", json={"email": email}).json()
+        == other.post("/api/access/forgot", json={"email": "nobody@example.com"}).json()
+    )
+    code = mail.mailbox(email, "reset").read_text()
+    data = dict(email=email, password="AfterReset123", code=code)
+    assert other.post("/api/access/reset", json=data).is_success
+    assert other.post("/api/access/reset", json=data).status_code == 400
+    assert c.get("/api/home").json()["me"] is None
+    assert (
+        c.post("/api/auth/login", json={**creds, "password": "newPassword"}).status_code
+        == 401
+    )
+    assert c.post("/api/auth/login", json=data).is_success
+
+
+def test_safety_filters():
+    a, aid = member("engelbir")
+    b, bid = member("engeliki")
+    assert a.post(f"/api/follow/{bid}").is_success
+    pid = post(b, body="Merhaba @engelbir şimdi iş arıyorum.")
+    url = f"/api/filters/{bid}?mode="
+    assert a.put(url + "mute").is_success
+    assert a.get("/api/inbox").json() == []
+    assert not a.get("/api/posts?scope=following").json()["posts"]
+    assert b.get(f"/api/users/{aid}").is_success
+    assert a.get("/api/filters").json()[0]["mode"] == "mute"
+    assert a.put(url + "clear").is_success
+    assert a.get("/api/posts?scope=following").json()["posts"][0]["id"] == pid
+    assert a.put(url + "block").is_success
+    assert b.get(f"/api/users/{aid}").status_code == 404
+    assert b.post(f"/api/follow/{aid}").status_code == 403
+    assert a.get(f"/api/posts/{pid}").status_code == 404
+    assert a.post("/api/posts", json=dict(parent=pid, body="hey")).status_code == 404
+    assert not b.get("/api/posts?q=engelbir").json()["users"]
+    assert a.get("/api/home").json()["following"] == []
+    assert a.put(url + "clear").is_success
+
+
+def test_club_features():
+    from api.community import today, timedelta
+
+    a, aid = member("kulupbir")
+    b = TestClient(app)
+    start = today() - timedelta(days=104)
+    url = f"/api/users/{aid}"
+    assert a.put("/api/career", json={"start": "2999-01-01"}).status_code == 422
+    assert a.put(
+        "/api/career", json={"start": str(start), "graduate": True, "interviews": 10}
+    ).is_success
+    user = b.get(url).json()
+    assert user["days"] == 104 and len(user["badges"]) == 3 and "start" not in user
+    assert a.post("/api/career/found").json()["employed"]
+    assert b.get(url).json()["days"] == 104
+    assert a.post("/api/career/restart").json()["days"] == 0
+    pid = post(
+        a, board="review", rating=4, title="Örnek şirket", body="Mülakat iyi geçti."
+    )
+    post(a, board="rejection", body="Başvurun için teşekkürler.")
+    item = b.get("/api/posts?board=review&q=örnek").json()["posts"][0]
+    assert item["id"] == pid and item["user"] is None and item["board"]["rating"] == 4
+    assert b.get("/api/posts?board=rejection").json()["posts"][0]["user"] is None
+    assert b.get("/api/posts?author=" + str(aid)).json()["posts"] == []
+    assert (
+        a.post(
+            "/api/posts", json=dict(body="test", rating=9, board="review")
+        ).status_code
+        == 422
+    )
+
+
+def test_panel_and_rate_limit():
+    from api.models import Suspension, now
+
+    a, aid = member("panelmod")
+    b, bid = member("paneluye")
+    with Session.begin() as db:
+        db.get(User, aid).mod = True
+    assert b.get("/api/admin").status_code == 403
+    assert a.get("/api/admin?q=paneluye").json()["members"][0]["id"] == bid
+    reason = dict(days=1, reason="Aşırı spam")
+    assert a.post(f"/api/admin/{aid}", json=reason).status_code == 400
+    assert a.post(f"/api/admin/{bid}", json=reason).is_success
+    assert b.get("/api/home").json()["me"] is None
+    creds = {"email": "paneluye@example.com", "password": "Test12345!"}
+    assert b.post("/api/auth/login", json=creds).status_code == 403
+    with Session.begin() as db:
+        db.get(Suspension, bid).until = now() - 1
+    assert b.post("/api/auth/login", json=creds).is_success
+    assert a.get("/api/admin").json()["history"][0]["target"] == "paneluye"
+    for i in range(7):
+        post(b, body=f"metin {i}")
+    assert b.post("/api/posts", json={"body": "sınır"}).status_code == 429
+
+
+def test_code_expiry_and_attempts(monkeypatch):
+    clock = mail.now()
+    monkeypatch.setattr(mail, "now", lambda: clock)
+    c = TestClient(app)
+    email = "expire@example.com"
+    d = dict(email=email, password="testpass", name="expire")
+    r = c.post("/api/auth/register", json=d)
+    assert r.json()["pending"]
+    code = mail.mailbox(email, "verify").read_text()
+    for _ in range(5):
+        assert (
+            c.post("/api/auth/register", json={**d, "code": "wrong"}).status_code == 400
+        )
+    assert c.post("/api/auth/register", json={**d, "code": code}).status_code == 400
+    clock += 61
+    c.post("/api/auth/register", json=d)
+    code = mail.mailbox(email, "verify").read_text()
+    clock += 601
+    assert c.post("/api/auth/register", json={**d, "code": code}).status_code == 400
+
+
+def test_smtp_and_limit(monkeypatch):
+    from unittest.mock import MagicMock
+
+    smtp = MagicMock()
+    monkeypatch.setattr(mail, "LOCAL", False)
+    monkeypatch.setattr(mail, "HOST", "smtp.example.com")
+    monkeypatch.setattr(mail, "SENDER", "club@example.com")
+    monkeypatch.setattr(mail, "DAILY_LIMIT", 1)
+    monkeypatch.setenv("SMTP_PORT", "587")
+    monkeypatch.setattr(mail.smtplib, "SMTP", smtp)
+    c = TestClient(app)
+    data = dict(name="smtpuser", email="smtp@example.com", password="testpass")
+    assert c.post("/api/auth/register", json=data).json()["pending"]
+    assert c.post("/api/auth/register", json=data).is_success
+    connection = smtp.return_value.__enter__.return_value
+    connection.starttls.assert_called_once()
+    connection.send_message.assert_called_once()
+    assert str(connection.send_message.call_args.args[0]["To"]) == data["email"]
+    data["email"] = "capped@example.com"
+    assert c.post("/api/auth/register", json=data).status_code == 429
+
+
+def test_welcome_network_and_settings():
+
+    a, uid = member("surveyuser")
+    b, bid = member("surveyother")
+    assert a.get("/api/home").json()["welcome"]
+    assert (
+        a.post("/api/welcome", json=dict(action="search", months=-1)).status_code == 422
+    )
+    assert a.post(
+        "/api/welcome", json=dict(action="search", months=6, graduate=True)
+    ).json()["saved"]
+    assert not a.post("/api/welcome", json=dict(action="search", months=1)).json()[
+        "saved"
+    ]
+    home = a.get("/api/home").json()
+    assert not home["welcome"] and 180 <= home["me"]["days"] <= 185
+    assert "days" not in b.get(f"/api/users/{uid}").json()
+    assert b.post("/api/welcome", json={"action": "skip"}).is_success
+    assert not b.get("/api/home").json()["welcome"]
+    assert a.put(
+        "/api/settings",
+        json=dict(career=True, details=False, network=False, follows=False),
+    ).is_success
+    assert b.get(f"/api/users/{uid}").json()["days"] == home["me"]["days"]
+    assert b.post(f"/api/follow/{uid}").is_success
+    assert a.get("/api/pulse").json()["alerts"] == 0
+    assert a.get(f"/api/network/{uid}?kind=followers").json()[0]["id"] == bid
+    assert b.get(f"/api/network/{uid}?kind=followers").status_code == 403
+    assert a.get(f"/api/network/{uid}?kind=suggestions").is_success
+    assert b.post("/api/career/found").is_success
+    assert b.get("/api/insights").json()["summary"]["found"] >= 1
+
+
+def test_sessions_and_email():
+    a, uid = member("sessionuser")
+    c = TestClient(app)
+    auth = dict(email="sessionuser@example.com", password="Test12345!")
+    assert c.post("/api/auth/login", json=auth).is_success
+    sessions = a.get("/api/sessions").json()
+    old = next(x for x in sessions if not x["current"])
+    assert a.delete("/api/sessions/" + old["id"]).is_success
+    assert c.get("/api/home").json()["me"] is None
+    data = dict(email="freshmail@example.com", password=auth["password"])
+    assert a.post("/api/access/email", json=data).json()["pending"]
+    code = mail.mailbox(data["email"], f"e{uid}").read_text()
+    assert a.post("/api/access/email", json={**data, "code": code}).is_success
+    assert a.get("/api/export").json()["profile"]["email"] == data["email"]
+    assert c.post("/api/auth/login", json=auth).status_code == 401
+    assert c.post("/api/auth/login", json=data).is_success
+
+
+def test_revision_timed_poll_and_deletion():
+    from api.models import PostDetail, now
+
+    a, uid = member("editfirst")
+    b, bid = member("editreply")
+    pid = post(a, body="Anket sorusu", poll=["a", "b"], duration=1)
+    path = f"/api/posts/{pid}"
+    assert b.patch(path, json={"body": "Ekle"}).status_code == 403
+    assert a.patch(path, json={"body": "Değiştir"}).is_success
+    assert b.post(path + "/poll?choice=1").json()["deadline"] > now()
+    assert a.patch(path, json={"body": "Yeni soru"}).status_code == 409
+    with Session.begin() as db:
+        db.get(PostDetail, pid).deadline = now() - 1
+    assert a.post(path + "/poll?choice=0").status_code == 409
+    rid = post(b, parent=pid, body="Yanıtım")
+    assert b.patch(f"/api/posts/{rid}", json={"body": "Son hal"}).is_success
+    assert a.get(f"/api/posts?scope=comments&author={bid}").json()["posts"][0]["edited"]
+    assert a.delete(path).is_success
+    thread = b.get(path).json()
+    assert (
+        thread[0]["deleted"]
+        and "poll" not in thread[0]
+        and thread[1]["body"] == "Son hal"
+    )
+
+
+def test_user_ticket_and_aggregates():
+    a, uid = member("reportmember")
+    b, bid = member("badmember")
+    m, mid = member("moderateit")
+    with Session.begin() as db:
+        db.get(User, mid).mod = True
+    assert a.post(f"/api/complaints/{bid}", json={"reason": "Hakaret"}).is_success
+    tid = m.get("/api/admin").json()["tickets"][0]["id"]
+    assert b.post(f"/api/tickets/{tid}?action=warn").status_code == 403
+    assert m.post(f"/api/tickets/{tid}?action=warn").is_success
+    assert a.get("/api/pulse").json()["alerts"] == 1
+    for client, rating, name in [(a, 3, "Test Firma"), (b, 5, "test firma")]:
+        post(
+            client,
+            board="review",
+            title=name,
+            rating=rating,
+            body="Görüşme güzel geçti.",
+        )
+    assert (
+        a.post(
+            "/api/posts",
+            json={
+                "board": "review",
+                "rating": 1,
+                "title": "TEST FİRMA",
+                "body": "ikinci defa",
+            },
+        ).status_code
+        == 409
+    )
+    assert (
+        a.post(
+            "/api/posts", json={"board": "rejection", "body": "name@example.com"}
+        ).status_code
+        == 422
+    )
+    assert any(
+        x["rating"] == 4 and x["count"] == 2
+        for x in a.get("/api/insights").json()["reviews"]
+    )
+    assert a.get("/api/posts?sort=personal").is_success
+
+
+def test_snapshot_round_trip(tmp_path, monkeypatch):
+    from api import maintenance
+
+    monkeypatch.setattr(maintenance, "BACKUPS", tmp_path / "backup")
+    path = maintenance.backup()
+    assert maintenance.restore_new(path, tmp_path / "new.db") == maintenance.verified(
+        path
+    )
+    with pytest.raises(FileExistsError):
+        maintenance.restore_new(path, tmp_path / "new.db")
+    assert TestClient(app).get("/api/health").is_success
+
+
+def test_already_working_does_not_inflate_jobs():
+    a, _ = member("workinguser")
+
+    def jobs():
+        return a.get("/api/insights").json()["summary"]["jobs"]
+
+    before = jobs()
+    assert a.post("/api/welcome", json={"action": "working"}).is_success
+    assert a.get("/api/home").json()["me"]["workingOnEntry"]
+    assert jobs() == before
+    assert a.post("/api/career/restart").is_success
+    assert a.post("/api/career/found").is_success
+    assert jobs() == before + 1
+
+
+def test_google_mock_and_conflict(monkeypatch):
+    import jwt
+    import httpx
+    from api import membership
+    from types import SimpleNamespace
+    from urllib.parse import parse_qs, urlsplit
+
+    monkeypatch.setattr(membership, "GOOGLE", True)
+    requester = TestClient(app, follow_redirects=False)
+    initial = requester.get("/api/google")
+    params = parse_qs(urlsplit(initial.headers["location"]).query)
+    assert params["code_challenge_method"] == ["S256"]
+    claims = dict(
+        sub="google-test-1",
+        email="google_user@example.com",
+        email_verified=True,
+        nonce=params["nonce"][0],
+    )
+
+    def token(*args, **kwargs):
+        return httpx.Response(
+            200, json={"id_token": "test"}, request=httpx.Request("POST", args[0])
+        )
+
+    monkeypatch.setattr(httpx, "post", token)
+    monkeypatch.setattr(
+        jwt,
+        "PyJWKClient",
+        lambda *a, **kw: SimpleNamespace(
+            get_signing_key_from_jwt=lambda tok: SimpleNamespace(key="test")
+        ),
+    )
+    monkeypatch.setattr(jwt, "decode", lambda *a, **kw: claims)
+    callback = "/api/google/callback?code=code&state="
+    assert requester.get(callback + "bad").headers["location"] == "/?login=failed"
+    assert requester.get(callback + params["state"][0]).headers["location"] == "/"
+    assert requester.get("/api/home").json()["welcome"]
+    requester.post("/api/logout")
+    initial = requester.get("/api/google")
+    params = parse_qs(urlsplit(initial.headers["location"]).query)
+    claims.update(sub="google-test-2", nonce=params["nonce"][0])
+    assert (
+        requester.get(callback + params["state"][0]).headers["location"]
+        == "/?login=existing"
+    )
+    assert requester.get("/api/home").json()["me"] is None
+
+
+def test_long_thread_and_anonymous_filters():
+    from api.models import Post
+
+    a, uid = member("threadmember")
+    b, bid = member("threadreader")
+    root = post(b, body="Yorum zinciri")
+    ids = []
+    with Session.begin() as db:
+        parent = root
+        for i in range(48):
+            item = Post(
+                user=uid,
+                parent=parent,
+                root=root,
+                category=1,
+                body=f"Yanıt {i}",
+                anon=True,
+            )
+            db.add(item)
+            db.flush()
+            parent = item.id
+            ids.append(parent)
+    assert len(b.get(f"/api/posts/{root}").json()) == 41
+    assert len(b.get(f"/api/posts/{root}?offset=40").json()) == 9
+    assert b.get(f"/api/posts/{parent}").json()[-1]["id"] == parent
+    assert b.put(f"/api/filters/{uid}?mode=block").is_success
+    assert b.get(f"/api/posts/{parent}").json()[-1]["user"] is None
+    assert not b.get(f"/api/posts?author={uid}&scope=comments").json()["posts"]

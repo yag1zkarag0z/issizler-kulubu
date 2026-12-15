@@ -1,0 +1,68 @@
+# İşsizler Kulübü
+
+İşsizlik Günlüğü'nde metin, emoji ve etiket paylaşılabilir. Anonim paylaşım, yanıtlar, oylar, gündem, takip, şikâyet ve hazır profil simgeleri kullanılabilir. Gönderilere en fazla 60 karakterlik 2–4 seçenekten oluşan anket eklenebilir. Her üye bir kez oy verebilir. Yeniden paylaşma, sabitleme, görüntülenme sayacı ve dosya yükleme yoktur.
+
+## Beta sürümü
+
+Yeni üyeler ilk girişte işsizlik süresini ay olarak seçebilir. Yanıt ya da geçme tercihi hesapta saklanır. Başlangıç günü Türkiye takviminden hesaplanır ve profil üzerinden düzeltilebilir. Paylaşım isteğe bağlıdır. Zaten çalışan bir üye haftalık işe girenler sayacına eklenmez. Özet son durumları sayar. Yeniden iş aramaya başlayanlar mevcut çalışan sayısından çıkar.
+
+**Hesabım → Güvenlik ve gizlilik** üzerinden oturumları, görünürlüğü ve bildirimleri yönetin, e-posta adresini doğrulayarak değiştirin ve verilerinizi indirin. **Sana Özel** akışı takip, beğeni, kayıt, kategori, oy ve zamana göre sıralanır. Keşfet bölümünde şirket puanları ve topluluk özetleri bulunur. İsim normalleştirmesi büyük harf, boşluk ve noktalama farklarını azaltır. Her üye aynı şirkete tek değerlendirme bırakabilir.
+
+Gönderi düzenlendiğinde işaretlenir. Oy alan anketler kilitlenir. İçerik silindiğinde başkasının yanıtı varsa boş bir işaret kalır. Moderasyonla kaldırılan içerik ve o işlemle gizlenen yanıtlar, yönetici panelinde **Kaldırılanlar** bölümünden geri alınabilir. Hesap cezası ayrı yönetilir.
+
+[Kontrol listesi](docs/yayin-kontrol-listesi.md) ve [işletim adımları](docs/isletim.md) yayından önce gözden geçirilmelidir.
+
+## Yerel kurulum
+
+Windows PowerShell'de Python 3.12 ve Node.js 24 ile proje klasöründen çalıştırın.
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r api/requirements.txt
+npm.cmd ci
+npm.cmd run build
+.venv\Scripts\python.exe -m api.serve
+```
+
+[Uygulamayı aç](http://127.0.0.1:3000). Derlenmiş arayüz ve API tek FastAPI sürecinde çalışır. Geliştirme sırasında bunun yerine `scripts/dev.ps1` ile Next.js ve API'yi ayrı çalıştırabilirsiniz.
+
+Yerel varsayılan veritabanı SQLite dosyası `data/forum.db`. Yeni veritabanını örneksiz başlatmak için önce `.env.example` dosyasını `.env` olarak kopyalayın. DEMO=0 mevcut kayıtları temizlemez. Moderatör atamak için `.venv\Scripts\python.exe -m api.mod takma_ad` çalıştırın.
+
+## Hesap güvenliği
+
+Kayıt için e-posta doğrulaması gerekir. Doğrulanmamış eski yerel hesaplarda ilk girişte kod sorulur. Kod 10 dakika geçerlidir. Beş başarısız denemede geçersizleşir. Yeniden kod isteme aralığı 60 saniyedir. Şifre sıfırlama bütün oturumları, şifre değişikliği diğer oturumları sonlandırır.
+
+SMTP ayarı olmayan yerel geliştirmede kodlar `data/mailbox` içindeki `verify-…txt` veya `reset-…txt` dosyalarına gider. Dosya adında e-posta adresinin SHA-256 özeti bulunur. Doğru kod kullanıldığında dosya silinir. Bu klasörü web sunucusunda yayınlamayın.
+
+Gerçek e-posta için `.env` içinde `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_USER` ve `SMTP_PASSWORD` alanlarını doldurun. Port 465 doğrudan TLS, diğer portlar STARTTLS kullanır. Canlı modda SMTP olmadan e-posta işlemleri durur. `SMTP_DAILY_LIMIT` varsayılan olarak İstanbul saatiyle günde 200 SMTP denemesidir. Başarısız gönderimler bu sayıya dahildir. Kodlar API yanıtlarına eklenmez.
+
+Engelleme karşılıklı takibi kaldırır, oturum açan iki hesabın profillerini ve isimli paylaşımlarını birbirinden gizler. Anonim yazılar, sahibini filtre yoluyla belli etmemek için istisnadır. Sessize alma tek taraflıdır. Filtreler hesap menüsündeki **Güvenlik ve gizlilik** ekranından kaldırılır. Gönderiler oturum açmadan okunabilir.
+
+Bot önlemleri gizli form alanları, e-posta doğrulaması, istek ve gönderi sıklığı sınırları, yinelenen metin ve toplu etiket denetiminden oluşur. IP sınırlaması tek sunucu sürecinde tutulur. Ters vekil kullanıyorsanız gerçek istemci IP adresini uygulamaya yalnızca güvenilen vekilden iletin.
+
+## Yönetim ve kulüp
+
+Yetkili bir kullanıcı **Hesabım → Yönetici paneli** üzerinden şikâyetleri, üye aramasını ve işlem geçmişini sayfalar halinde görür. Şikâyeti reddedebilir, içeriği kaldırabilir, üyeyi 1, 7 veya 30 gün ya da süresiz uzaklaştırabilir ve yeniden erişim verebilir. Hesabı silinen üyeye bağlı işlem kayıtları da silinir.
+
+**Profilim → Sayaç ve rozetler** ile tarih, yeni mezun durumu ve mülakat sayısı girilir. Gün hesabı Türkiye saatine göredir. 100. günde ve 10. mülakatta rozetler açılır. **İş buldum** sayacı durdurur. Yeniden aramaya başlamak başlangıç tarihini bugüne, mülakat sayısını sıfıra ayarlar.
+
+**Ret maili duvarı** ve **Şirket yorumları** metin tabanlıdır. Sunucu bu gönderilerde yazarı gizler. Şirket puanı 1–5 yıldız arasındadır. E-posta, bağlantı ve telefon biçimleri için temel kontroller vardır. Özel adları, imzaları ve diğer kişisel bilgileri paylaşmadan önce kendiniz çıkarın. Hesap bağlantısı moderasyon ve hesap silme için korunur.
+
+## Docker
+
+Yerel sunucuları kapattıktan sonra `docker compose up --build` çalıştırın. Kalıcı SQLite dosyası ayrı bir Docker birimindedir. İlk kurulumda örnek kayıtlar kapalıdır. Canlı kullanım için HTTPS sağlayan bir ters vekil, ENVIRONMENT=production, doğru PUBLIC_URL ve düzenli veritabanı yedeği gerekir. Varsayılan kurulum AWS veya Redis kullanmaz.
+
+## Test
+
+```powershell
+.venv\Scripts\python.exe -m pip install -r api/requirements-test.txt
+.venv\Scripts\python.exe -m pytest -q tests
+npm.cmd run check
+```
+
+Yalnızca ayrılmış geçici bir demo sunucusu açıkken Chrome ile `node scripts/smoke.mjs --write` geçici bir hesapla paylaşım akışını sınar.
+
+
+Kulüp tarayıcı testi için `DATA_DIR=.cache/club-test` ve `DEMO=1` ile hem sunucuyu hem `node scripts/club-smoke.mjs` komutunu aynı test ortamında çalıştırın. `DATABASE_URL` ve SMTP değişkenleri boş olmalıdır. Bu test yerel bir geçici hesap oluşturup ona moderatör rolü verir ve sonunda hesabı siler.
+
+Çevrimdışı karışık işlem denemesi için `.venv\Scripts\python.exe -m scripts.load_smoke` çalıştırın. Kendi geçici veritabanını oluşturur. Normal geliştirmede tarayıcı yazma testlerini canlı veritabanına karşı çalıştırmayın.

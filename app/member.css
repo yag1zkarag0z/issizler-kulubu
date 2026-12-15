@@ -1,0 +1,208 @@
+.welcome {
+  background: var(--paper);
+  color: var(--ink);
+  margin: auto;
+  width: min(450px, calc(100% - 28px));
+  max-height: 94dvh;
+  padding: 28px;
+  border-radius: 22px;
+  box-shadow: 0 14px 48px #1112;
+}
+.welcome::backdrop {
+  background: #15181d72;
+  backdrop-filter: blur(3px);
+}
+.welcomeTop,
+.monthInput,
+.monthOptions,
+.welcome .check,
+.welcome .working,
+.activityTabs,
+.pollTime {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.welcomeTop,
+.monthInput,
+.monthOptions,
+.pollTime {
+  justify-content: space-between;
+}
+.welcomeTop span,
+.monthInput button {
+  display: grid;
+  place-items: center;
+  width: 41px;
+  height: 41px;
+  background: var(--peach);
+  color: var(--accent);
+  border-radius: 50%;
+}
+.welcomeTop button,
+.welcome p,
+.welcome small,
+.welcome .working {
+  color: var(--muted);
+  font-size: 14px;
+}
+.welcome h2 {
+  margin: 19px 0 8px;
+  font-size: 26px;
+  letter-spacing: -0.04em;
+  font-weight: 750;
+}
+.welcome p {
+  line-height: 1.55;
+}
+.monthInput {
+  padding: 12px 14px;
+  margin-top: 22px;
+  border-radius: 15px;
+  background: var(--soft);
+}
+.monthInput button {
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  height: 36px;
+  width: 36px;
+}
+.monthInput label {
+  font-size: 18px;
+  font-weight: 580;
+}
+.monthInput input {
+  width: 3.2ch;
+  text-align: center;
+  appearance: textfield;
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--ink);
+  padding: 0;
+  border: none;
+  outline-color: var(--orange);
+}
+.monthInput input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.monthOptions {
+  margin: 12px 0 23px;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.monthOptions button {
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  padding: 7px 8px;
+  flex: auto;
+  font-weight: 550;
+  font-size: 13px;
+}
+.monthOptions button[aria-pressed="true"],
+.monthOptions button:hover {
+  background: var(--peach);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.welcome .check {
+  margin-bottom: 13px;
+  font-size: 14px;
+}
+.welcome input[type="checkbox"] {
+  accent-color: var(--orange);
+  flex: none;
+}
+.welcome small {
+  font-size: 12px;
+}
+.welcome .primary {
+  margin: 24px 0 14px;
+  width: 100%;
+  gap: 8px;
+  border-radius: 30px;
+  height: 44px;
+}
+.welcome .working {
+  justify-content: center;
+  width: 100%;
+  font-weight: 550;
+}
+.welcome .working:hover,
+.welcomeTop button:hover,
+.activityTabs button[aria-pressed="true"],
+.activityTabs button:hover,
+.profile small button:hover {
+  color: var(--accent);
+}
+.activityTabs {
+  margin: 15px 0 10px;
+  gap: 16px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.activityTabs button {
+  padding: 10px 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.activityTabs button[aria-pressed="true"] {
+  box-shadow: 0 2px var(--orange);
+}
+.pollTime {
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.pollTime select,
+.stack .pollTime select {
+  width: auto;
+  border-radius: 9px;
+  background: var(--soft);
+  padding: 5px 10px;
+  font-size: 13px;
+}
+.settingsList .row {
+  justify-content: flex-start;
+}
+.weekPanel h3 {
+  margin-bottom: 10px;
+}
+.weekPanel p {
+  margin-top: 10px;
+  color: var(--muted);
+}
+.focusComment {
+  background: var(--peach);
+}
+.comment[data-entry] {
+  scroll-margin: 80px;
+}
+.modal .row b {
+  flex-shrink: 0;
+}
+@media (max-width: 420px) {
+  .welcome {
+    padding: 20px;
+  }
+  .welcome h2 {
+    font-size: 23px;
+  }
+  .monthOptions {
+    gap: 5px;
+  }
+  .monthOptions button {
+    font-size: 12px;
+    padding: 6px;
+  }
+  .welcome .check {
+    font-size: 13px;
+  }
+  .activityTabs {
+    gap: 10px;
+  }
+  .activityTabs button {
+    font-size: 13px;
+  }
+}

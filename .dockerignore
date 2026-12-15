@@ -1,0 +1,15 @@
+node_modules
+.next
+.venv
+.cache
+.git
+.env*
+data
+test-results
+**/__pycache__
+*.db*
+out
+*.zip
+tests
+.ruff_cache
+.pytest_cache
