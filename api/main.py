@@ -42,7 +42,6 @@ from .models import (
     DEMO,
     PROD,
     Ballot,
-    Base,
     Follow,
     Login,
     Note,
@@ -52,7 +51,6 @@ from .models import (
     PostBallot,
     Report,
     User,
-    engine,
     now,
 )
 from .seed import seed, seed_diary
@@ -60,7 +58,6 @@ from .seed import seed, seed_diary
 
 @asynccontextmanager
 async def lifespan(app):
-    Base.metadata.create_all(engine)
     maintenance.migrate()
     if DEMO:
         seed()
@@ -961,6 +958,12 @@ def inbox(db=DB, u=ME):
 def read(db=DB, u=ME):
     db.query(Note).filter_by(user=u.id, dm=False).update({"seen": True})
     return True
+
+
+@app.get("/api/live")
+def live():
+    # Frequent container probes should let the Neon compute suspend.
+    return {"status": "ok"}
 
 
 @app.get("/api/health")

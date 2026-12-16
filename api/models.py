@@ -17,14 +17,41 @@ from sqlalchemy import (
     false,
 )
 from sqlalchemy.orm import declarative_base, sessionmaker
+from sqlalchemy.engine import make_url
 
 load_dotenv()
 PROD = os.getenv("ENVIRONMENT") == "production"
-DEMO = not PROD and os.getenv("DEMO", "1") == "1"
 DATA = Path(os.getenv("DATA_DIR", "data"))
 DATA.mkdir(exist_ok=True, parents=True)
-DB = os.getenv("DATABASE_URL", f"sqlite:///{DATA}/forum.db")
-engine = create_engine(DB, pool_pre_ping=True)
+
+
+def database_url(raw):
+    url = make_url(raw.strip() or f"sqlite:///{DATA}/forum.db")
+    if url.drivername in ("postgres", "postgresql", "postgresql+psycopg"):
+        url = url.set(drivername="postgresql+psycopg")
+        if (url.host or "").endswith(".neon.tech") or PROD:
+            mode = url.query.get("sslmode", "require")
+            if mode not in ("require", "verify-ca", "verify-full"):
+                raise RuntimeError("PostgreSQL bağlantısı TLS gerektiriyor.")
+            url = url.update_query_dict({"sslmode": mode})
+    elif url.get_backend_name() != "sqlite":
+        raise RuntimeError("SQLite veya PostgreSQL bağlantısı bekleniyor.")
+    return url
+
+
+DB = database_url(os.getenv("DATABASE_URL", ""))
+POSTGRES = DB.get_backend_name() == "postgresql"
+DEMO = not PROD and os.getenv("DEMO", "0" if POSTGRES else "1") == "1"
+options = {}
+if POSTGRES:
+    options = dict(
+        pool_size=3,
+        max_overflow=2,
+        pool_timeout=12,
+        pool_use_lifo=True,
+        connect_args={"connect_timeout": 10, "prepare_threshold": None},
+    )
+engine = create_engine(DB, pool_pre_ping=True, hide_parameters=True, **options)
 if engine.dialect.name == "sqlite":
 
     @event.listens_for(engine, "connect")

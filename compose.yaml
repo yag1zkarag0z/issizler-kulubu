@@ -5,6 +5,7 @@ services:
     ports:
       - "127.0.0.1:3000:8000"
     environment:
+      DATABASE_URL: ${DATABASE_URL:-}
       CONTACT_EMAIL: ${CONTACT_EMAIL:-}
       SITE_OPERATOR: ${SITE_OPERATOR:-}
       AUTO_BACKUP: ${AUTO_BACKUP:-1}
@@ -21,7 +22,8 @@ services:
       ENVIRONMENT: ${ENVIRONMENT:-development}
       PUBLIC_URL: ${PUBLIC_URL:-http://127.0.0.1:3000}
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health',timeout=3)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/live',timeout=3)"]
+      start_period: 20s
       interval: 60s
       retries: 3
       timeout: 5s

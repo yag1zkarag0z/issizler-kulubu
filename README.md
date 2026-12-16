@@ -28,6 +28,13 @@ npm.cmd run build
 
 Yerel varsayılan veritabanı SQLite dosyası `data/forum.db`. Yeni veritabanını örneksiz başlatmak için önce `.env.example` dosyasını `.env` olarak kopyalayın. DEMO=0 mevcut kayıtları temizlemez. Moderatör atamak için `.venv\Scripts\python.exe -m api.mod takma_ad` çalıştırın.
 
+## PostgreSQL ve Neon
+
+- Vercel üzerinden yönetilen Neon için **Storage → issizler-kulubu → Open in Neon** bölümünde Postgres veritabanını doğrulayın. Uygulamanın çalıştığı **FastAPI sunucusuna** gizli ortam değişkeni olarak `DATABASE_URL` tanımlayın. Neon'un havuzlu PostgreSQL bağlantısını TLS seçenekleriyle birlikte kullanın. Bu değer tarayıcıya, Git deposuna veya günlük dosyasına yazılmamalıdır.
+- Yerel geliştirmede `DATABASE_URL` boşsa SQLite kullanılır. PostgreSQL için `postgresql://` ve `postgresql+psycopg://` desteklenir. Canlıda `DEMO=0` seçin. Sunucu başlarken eksik tablolar ve indeksler otomatik oluşturulur. SQLite kayıtları aktarılmaz.
+- Uygulamayı yeniden başlattıktan sonra `/api/health` veritabanını da sınar. Sık kontrollerde `/api/live` yalnızca uygulamanın yanıt verdiğini kontrol eder. PostgreSQL yedekleri için sağlayıcının geri yükleme ayarlarını ve ayrı bir `pg_dump` planını doğrulayın. Yerel günlük yedekleme sadece SQLite içindir.
+- GitHub Actions geçici PostgreSQL 17 üzerinde de API testlerini çalıştırır. Yerelde testler için `TEST_DATABASE_URL` sadece boş ve atılabilir bir test veritabanına yönlendirilmelidir. Testler kullanıcı oluşturur ve veri değiştirir.
+
 ## Hesap güvenliği
 
 Kayıt için e-posta doğrulaması gerekir. Doğrulanmamış eski yerel hesaplarda ilk girişte kod sorulur. Kod 10 dakika geçerlidir. Beş başarısız denemede geçersizleşir. Yeniden kod isteme aralığı 60 saniyedir. Şifre sıfırlama bütün oturumları, şifre değişikliği diğer oturumları sonlandırır.

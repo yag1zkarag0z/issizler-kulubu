@@ -537,6 +537,7 @@ def test_user_ticket_and_aggregates():
     assert a.get("/api/posts?sort=personal").is_success
 
 
+@pytest.mark.skipif(engine.dialect.name != "sqlite", reason="Local SQLite snapshot")
 def test_snapshot_round_trip(tmp_path, monkeypatch):
     from api import maintenance
 
@@ -548,6 +549,38 @@ def test_snapshot_round_trip(tmp_path, monkeypatch):
     with pytest.raises(FileExistsError):
         maintenance.restore_new(path, tmp_path / "new.db")
     assert TestClient(app).get("/api/health").is_success
+
+
+def test_neon_connection_config():
+    from api.models import database_url
+
+    url = database_url(
+        "postgresql://example:a%40b@db-pooler.eu-central-1.aws.neon.tech/forum?channel_binding=require"
+    )
+    assert url.drivername == "postgresql+psycopg"
+    assert url.password == "a@b"
+    assert url.query == {"channel_binding": "require", "sslmode": "require"}
+    with pytest.raises(RuntimeError):
+        database_url("postgresql://example@db.neon.tech/db?sslmode=disable")
+
+
+def test_database_restart_and_admin_post():
+    from api.maintenance import migrate
+    from sqlalchemy import inspect
+    from api.models import Base
+
+    a, uid = member("forumoperator")
+    with Session.begin() as db:
+        db.get(User, uid).mod = True
+    assert a.get("/api/admin").is_success
+    pid = post(a, body="Yönetici gönderisi")
+    engine.dispose()
+    migrate()
+    assert set(Base.metadata.tables).issubset(inspect(engine).get_table_names())
+    entry = TestClient(app).get(f"/api/posts/{pid}").json()[0]
+    assert entry["user"]["mod"] and entry["body"] == "Yönetici gönderisi"
+    assert a.delete("/api/account").is_success
+    assert a.get("/api/live").is_success and a.get("/api/health").is_success
 
 
 def test_already_working_does_not_inflate_jobs():

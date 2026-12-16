@@ -1,4 +1,4 @@
-"""Single-process SQLite maintenance. Keep backups outside the web root."""
+"""Transactional schema setup, retention and local SQLite backups."""
 
 import asyncio
 import logging
@@ -9,7 +9,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from sqlalchemy import text, inspect
-from .models import DATA, Session, engine, now, Login, Challenge, Note, Suspension
+from .models import DATA, Base, Session, engine, now, Login, Challenge, Note, Suspension
 
 log = logging.getLogger("uvicorn.error")
 BACKUPS = Path(os.getenv("BACKUP_DIR", str(DATA / "backups")))
@@ -17,17 +17,21 @@ DAYS = max(1, int(os.getenv("BACKUP_RETENTION", "7")))
 INDEXES = {
     "idx_feed": "posts(hidden,parent,created,id)",
     "idx_thread": "posts(root,hidden,created,id)",
-    "idx_user_time": "posts(user,created)",
-    "idx_notifications": "notes(user,dm,seen,created)",
+    "idx_user_time": 'posts("user",created)',
+    "idx_notifications": 'notes("user",dm,seen,created)',
     "idx_reaction_score": "reactions(post,vote)",
     "idx_report_queue": "reports(closed,id)",
-    "idx_follower": "follows(target,user)",
+    "idx_follower": 'follows(target,"user")',
     "idx_expiry": "logins(expires)",
 }
 
 
 def migrate():
     with engine.begin() as db:
+        if db.dialect.name == "postgresql":
+            # Serialize concurrent cold starts until all DDL is committed.
+            db.execute(text("SELECT pg_advisory_xact_lock(1392150312)"))
+        Base.metadata.create_all(db)
         db.execute(
             text(
                 "CREATE TABLE IF NOT EXISTS schema_versions (version INTEGER PRIMARY KEY, applied INTEGER NOT NULL)"
@@ -58,7 +62,7 @@ def migrate():
                 )
             old = db.execute(
                 text("""
-                SELECT p.id, p.title, p.user FROM posts p
+                SELECT p.id, p.title, p."user" FROM posts p
                 JOIN boards b ON b.post=p.id LEFT JOIN post_details d ON d.post=p.id
                 WHERE b.kind='review' AND d.post IS NULL ORDER BY p.id DESC
             """)
@@ -176,6 +180,10 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser()
     cli.add_argument("--restore", nargs=2, type=Path, metavar=("SOURCE", "NEW_PATH"))
     args = cli.parse_args()
+    if engine.dialect.name != "sqlite":
+        cli.error(
+            "Bu yedekleme aracı SQLite içindir. PostgreSQL için sağlayıcı yedeğini veya pg_dump kullan."
+        )
     if args.restore:
         print(restore_new(*args.restore))
     else:
