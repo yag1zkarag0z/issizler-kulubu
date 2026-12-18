@@ -13,7 +13,7 @@ from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.exc import IntegrityError
 
 from . import mail, maintenance, protection
-from .models import Preference, SessionInfo
+from .models import Preference, SessionInfo, SiteSettings, AppealPass
 from .models import (
     Verified,
     Challenge,
@@ -71,7 +71,7 @@ def suspended(db, u):
     return row and row.until > now()
 
 
-def current(request: Request, db=DB):
+def session_user(request, db):
     cookie = request.cookies.get("ik_session")
     if not cookie:
         return None
@@ -82,6 +82,34 @@ def current(request: Request, db=DB):
             if now() - u.active > 120:
                 u.active = now()
             return u
+
+
+def current(request: Request, db=DB):
+    u = session_user(request, db)
+    if (
+        u
+        and not u.mod
+        and request.method not in ("GET", "HEAD")
+        and not request.url.path.startswith(
+            (
+                "/api/access/",
+                "/api/account",
+                "/api/sessions",
+                "/api/settings",
+                "/api/filters",
+                "/api/report",
+                "/api/complain",
+            )
+        )
+        and db.get(SiteSettings, 1).maintenance
+    ):
+        raise HTTPException(503, "Bakım sürüyor. Şimdilik sadece okuyabilirsin.")
+    return u
+
+
+def registration_open(db):
+    site = db.get(SiteSettings, 1)
+    return site.registrations and not site.maintenance
 
 
 def required(u=Depends(current)):
@@ -98,6 +126,29 @@ def moderator(u=ME):
     if not u.mod:
         raise HTTPException(403, "Bu işlem için moderatör yetkisi gerekiyor.")
     return u
+
+
+def restricted_response(db, u, provider=False):
+    # Proof is issued only after password or provider authentication. It never grants a session.
+    from fastapi.responses import JSONResponse
+
+    res = (
+        RedirectResponse("/?itiraz")
+        if provider
+        else JSONResponse({"detail": "Bu hesap askıya alındı.", "appeal": True}, 403)
+    )
+    key = secrets.token_urlsafe(32)
+    db.add(AppealPass(user=u.id, digest=digest(key), expires=now() + 900))
+    res.set_cookie(
+        "ik_appeal",
+        key,
+        httponly=True,
+        secure=PROD,
+        samesite="lax",
+        max_age=900,
+        path="/api/appeal",
+    )
+    return res
 
 
 def login(db, u, response, request=None):
@@ -163,6 +214,8 @@ def auth(mode: str, data: Credentials, response: Response, request: Request, db=
     email = data.email.lower()
     user = db.query(User).filter_by(email=email).first()
     if mode == "register":
+        if not registration_open(db):
+            raise HTTPException(403, "Yeni üyelikler geçici olarak kapalı.")
         name = valid_name(data.name.lower().strip())
         if user or db.query(User).filter_by(name=name).first():
             raise HTTPException(409, "E-posta veya takma ad kullanımda.")
@@ -197,6 +250,8 @@ def auth(mode: str, data: Credentials, response: Response, request: Request, db=
                 db.add(Verified(user=user.id))
     else:
         raise HTTPException(404)
+    if user.banned or suspended(db, user):
+        return restricted_response(db, user)
     return login(db, user, response, request)
 
 
@@ -232,6 +287,7 @@ def forgot(data: Address, db=DB):
 
 def replace_password(db, user, password):
     user.password = hasher.hash(password)
+    db.query(AppealPass).filter_by(user=user.id).delete()
     db.query(Login).filter_by(user=user.id).delete()
     db.query(Challenge).filter_by(email=user.email).delete()
 
@@ -341,6 +397,8 @@ def callback(request: Request, code: str, state: str, db=DB):
         )
     u = db.query(User).filter_by(subject=claims["sub"]).first()
     if not u:
+        if not registration_open(db):
+            return RedirectResponse("/?login=closed")
         email = claims["email"].lower()
         if db.query(User).filter_by(email=email).first():
             raise HTTPException(409, "Hesabını oluşturduğun giriş yöntemini kullan.")
@@ -348,6 +406,8 @@ def callback(request: Request, code: str, state: str, db=DB):
         db.add(u)
         db.flush()
         db.add(Preference(user=u.id, welcome=True))
+    if u.banned or suspended(db, u):
+        return restricted_response(db, u, True)
     res = RedirectResponse(ORIGIN)
     res.delete_cookie("ik_flow")
     login(db, u, res, request)
@@ -360,6 +420,7 @@ def logout(request: Request, response: Response, db=DB):
         digest=digest(request.cookies.get("ik_session", ""))
     ).delete()
     response.delete_cookie("ik_session")
+    response.delete_cookie("ik_appeal", path="/api/appeal")
     return {
         "redirect": DOMAIN
         + "/logout?"
@@ -423,4 +484,5 @@ def remove_account(response: Response, db=DB, u=ME):
     remove_image(u.avatar)
     db.delete(u)
     response.delete_cookie("ik_session")
+    response.delete_cookie("ik_appeal", path="/api/appeal")
     return True

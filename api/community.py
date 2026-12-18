@@ -1,7 +1,7 @@
 from datetime import date, datetime, timezone, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select, or_, and_
 
@@ -17,7 +17,8 @@ from .models import (
     ModEvent,
     now,
 )
-from .auth import DB, ME, moderator
+from .auth import DB, ME, moderator, digest, suspended
+from .models import Appeal, AppealPass, SiteSettings
 from .models import Ticket, Note, Removal
 
 router = APIRouter()
@@ -185,6 +186,7 @@ def admin(q: str = "", page: int = 0, db=DB, u=MOD):
             name=x.name,
             avatar=x.avatar,
             mod=x.mod,
+            role=x.role,
             banned=x.banned,
             until=s.until if s and s.until > now() else None,
         )
@@ -235,7 +237,37 @@ def admin(q: str = "", page: int = 0, db=DB, u=MOD):
         .filter(User.id.in_({i for e in events for i in (e.actor, e.target)}))
         .all()
     )
+    appeals = []
+    if u.role in ("admin", "founder"):
+        query = (
+            db.query(Appeal, User)
+            .join(User, User.id == Appeal.user)
+            .outerjoin(Suspension, Suspension.user == User.id)
+            .filter(
+                Appeal.denial.is_(None),
+                or_(User.banned.is_(True), Suspension.until > now()),
+            )
+        )
+        if q.strip():
+            query = query.filter(
+                or_(
+                    Appeal.user.in_(ids), Appeal.message.contains(term, autoescape=True)
+                )
+            )
+        appeals = [
+            dict(
+                id=a.id,
+                name=member.name,
+                message=a.message,
+                created=a.created,
+                permanent=member.banned,
+            )
+            for a, member in query.order_by(Appeal.id).offset(page * 20).limit(20)
+        ]
+    site = db.get(SiteSettings, 1)
     return dict(
+        appeals=appeals,
+        settings=dict(**site.public(), registrationSetting=site.registrations),
         members=members,
         tickets=[
             dict(id=r.id, name=name, target=r.target, reason=r.reason)
@@ -261,7 +293,7 @@ def admin(q: str = "", page: int = 0, db=DB, u=MOD):
         .count(),
         history=[
             dict(
-                actor=names[e.actor],
+                actor=names.get(e.actor, "Terminal"),
                 target=names[e.target],
                 action=e.action,
                 reason=e.reason,
@@ -279,10 +311,15 @@ class Decision(BaseModel):
 
 @router.post("/admin/{uid}")
 def restrict(uid: int, data: Decision, db=DB, u=MOD):
-    target = db.get(User, uid)
+    target = db.query(User).filter_by(id=uid).with_for_update().first()
+    if u.role == "moderator" and (data.days == -1 or (target and target.banned)):
+        raise HTTPException(
+            403, "Kalıcı uzaklaştırmayı yalnızca admin veya kurucu yönetebilir."
+        )
     if not target or target.mod or len(data.reason.strip()) < 3:
         raise HTTPException(400, "Kullanıcıyı ve gerekçeyi kontrol et.")
     row = db.get(Suspension, uid)
+    clear_appeal(db, uid)
     target.banned = data.days == -1
     if data.days > 0:
         row = row or Suspension(user=uid)
@@ -331,4 +368,164 @@ def resolve(tid: int, action: Literal["dismiss", "warn", "week"], db=DB, u=MOD):
         )
     )
     t.closed = True
+    return True
+
+
+def clear_appeal(db, uid):
+    db.query(AppealPass).filter_by(user=uid).delete()
+    db.query(Appeal).filter_by(user=uid).delete()
+
+
+class RoleChange(BaseModel):
+    role: Literal["member", "moderator", "admin"]
+    reason: str = Field(min_length=3, max_length=250)
+
+
+@router.put("/admin/roles/{uid}")
+def change_role(uid: int, data: RoleChange, db=DB, u=MOD):
+    from .mod import set_role
+
+    if u.role != "founder" or uid == u.id:
+        raise HTTPException(
+            403, "Yalnızca kurucu diğer üyelerin rollerini yönetebilir."
+        )
+    target = db.query(User).filter_by(id=uid).with_for_update().first()
+    if not target or target.role == "founder" or len(data.reason.strip()) < 3:
+        raise HTTPException(400, "Üyeyi ve gerekçeyi kontrol et.")
+    old = target.role
+    if old == data.role:
+        raise HTTPException(409, "Bu rol zaten tanımlı.")
+    try:
+        set_role(
+            db,
+            target.name,
+            data.role != "member",
+            target.email,
+            data.role if data.role != "member" else "moderator",
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    labels = dict(member="Üye", moderator="Moderatör", admin="Admin")
+    log(db, u, uid, labels[old] + " → " + labels[data.role], data.reason.strip())
+    return True
+
+
+class SiteChange(BaseModel):
+    announcement: str = Field(max_length=500)
+    registrations: bool
+    maintenance: bool
+    version: int
+
+
+@router.put("/admin/settings")
+def settings_update(data: SiteChange, db=DB, u=MOD):
+    if u.role not in ("founder", "admin"):
+        raise HTTPException(403, "Site ayarları için yetkin yok.")
+    site = db.query(SiteSettings).filter_by(id=1).with_for_update().one()
+    if site.version != data.version:
+        raise HTTPException(409, "Ayarlar değişti. Paneli yeniden aç.")
+    if u.role != "founder" and (
+        site.maintenance != data.maintenance or site.registrations != data.registrations
+    ):
+        raise HTTPException(
+            403, "Bakım ve kayıt ayarlarını yalnızca kurucu değiştirebilir."
+        )
+    if site.maintenance != data.maintenance:
+        log(db, u, u.id, "Bakım modu", "Açıldı" if data.maintenance else "Kapatıldı")
+    if site.registrations != data.registrations:
+        log(
+            db,
+            u,
+            u.id,
+            "Yeni üyelikler",
+            "Açıldı" if data.registrations else "Kapatıldı",
+        )
+    if site.announcement != data.announcement.strip():
+        log(db, u, u.id, "Duyuru", data.announcement.strip() or "Kaldırıldı")
+    site.announcement = data.announcement.strip()
+    site.maintenance = data.maintenance
+    site.registrations = data.registrations
+    site.version += 1
+    return True
+
+
+def appeal_user(request, db):
+    proof = db.get(AppealPass, digest(request.cookies.get("ik_appeal", "")))
+    if proof and proof.expires > now():
+        user = db.query(User).filter_by(id=proof.user).with_for_update().first()
+        if user and (user.banned or suspended(db, user)):
+            return user
+    raise HTTPException(403, "İtiraz için hesabına tekrar giriş yap.")
+
+
+@router.get("/appeal")
+def appeal_status(request: Request, db=DB):
+    user = appeal_user(request, db)
+    item = db.query(Appeal).filter_by(user=user.id).first()
+    return dict(
+        until=None if user.banned else db.get(Suspension, user.id).until,
+        sent=bool(item),
+        denial=item.denial if item else None,
+    )
+
+
+class AppealInput(BaseModel):
+    message: str = Field(min_length=10, max_length=1000)
+
+
+@router.post("/appeal")
+def submit_appeal(request: Request, data: AppealInput, db=DB):
+    from sqlalchemy.exc import IntegrityError
+
+    user = appeal_user(request, db)
+    if len(data.message.strip()) < 10:
+        raise HTTPException(422, "En az 10 karakterlik bir açıklama yaz.")
+    db.add(Appeal(user=user.id, message=data.message.strip()))
+    try:
+        db.flush()
+    except IntegrityError:
+        raise HTTPException(409, "Bu uzaklaştırmaya zaten itiraz ettin.") from None
+    return True
+
+
+class Resolution(BaseModel):
+    accept: bool
+    reason: str = Field(min_length=3, max_length=250)
+
+
+@router.post("/admin/appeals/{aid}")
+def resolve_appeal(aid: int, data: Resolution, db=DB, u=MOD):
+    if u.role not in ("admin", "founder"):
+        raise HTTPException(403, "İtirazları yalnızca admin veya kurucu inceleyebilir.")
+    item = db.get(Appeal, aid)
+    if not item or item.denial or len(data.reason.strip()) < 3:
+        raise HTTPException(409, "Başvuru ve gerekçeyi kontrol et.")
+    uid = item.user
+    target = db.query(User).filter_by(id=uid).with_for_update().first()
+    if (
+        not target
+        or not (target.banned or suspended(db, target))
+        or not db.query(Appeal).filter_by(id=aid, denial=None).first()
+    ):
+        raise HTTPException(409, "Bu başvuru artık açık değil.")
+    log(
+        db,
+        u,
+        uid,
+        "İtiraz kabul edildi" if data.accept else "İtiraz reddedildi",
+        data.reason.strip(),
+    )
+    if data.accept:
+        target.banned = False
+        db.query(Suspension).filter_by(user=uid).delete()
+        clear_appeal(db, uid)
+        db.add(
+            Note(
+                user=uid,
+                sender=u.id,
+                text="İtirazın kabul edildi. " + data.reason.strip(),
+            )
+        )
+    else:
+        item.denial = data.reason.strip()
     return True

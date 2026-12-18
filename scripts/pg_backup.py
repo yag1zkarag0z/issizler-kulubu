@@ -11,7 +11,13 @@ from pathlib import Path
 import psycopg
 from psycopg.conninfo import conninfo_to_dict
 
-EXCLUDE = ("logins", "session_details", "email_challenges", "request_buckets")
+EXCLUDE = (
+    "appeal_passes",
+    "logins",
+    "session_details",
+    "email_challenges",
+    "request_buckets",
+)
 
 
 def connection(raw):

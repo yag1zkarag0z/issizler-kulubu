@@ -220,21 +220,28 @@ export function Account({ mode }: { mode: string }) {
       >
         Kurallar, gizlilik ve itiraz
       </button>
-      <p className="text-center mt-5">
-        {forgot
-          ? ""
-          : register
-            ? "Zaten üye misin? "
-            : "Henüz üye değil misin? "}
-        <button
-          className="accent"
-          onClick={() =>
-            open({ type: register || forgot ? "login" : "register" })
-          }
-        >
-          {register || forgot ? "Giriş yap" : "Üye ol"}
-        </button>
-      </p>
+      {home.site?.registrations === false && !forgot ? (
+        <p className="muted mt-4">
+          Yeni üyelikler geçici olarak kapalı. Mevcut hesabınla giriş
+          yapabilirsin.
+        </p>
+      ) : (
+        <p className="text-center mt-5">
+          {forgot
+            ? ""
+            : register
+              ? "Zaten üye misin? "
+              : "Henüz üye değil misin? "}
+          <button
+            className="accent"
+            onClick={() =>
+              open({ type: register || forgot ? "login" : "register" })
+            }
+          >
+            {register || forgot ? "Giriş yap" : "Üye ol"}
+          </button>
+        </p>
+      )}
     </Modal>
   );
 }
@@ -344,6 +351,63 @@ export function Security() {
         </div>
       ))}
       {list?.length === 0 && <p>Henüz kısıtladığın bir üye yok.</p>}
+    </Modal>
+  );
+}
+
+export function AppealForm() {
+  const [version, update] = useState(0);
+  const status = useData<{
+    until: number | null;
+    sent: boolean;
+    denial: string | null;
+  }>("appeal", version);
+  return (
+    <Modal title="Uzaklaştırmaya itiraz">
+      {!status ? (
+        <p>Yükleniyor…</p>
+      ) : (
+        <div className="stack">
+          <p>
+            Hesabın{" "}
+            {status.until
+              ? new Date(status.until * 1000).toLocaleString("tr-TR") +
+                " tarihine kadar"
+              : "süresiz olarak"}{" "}
+            askıya alındı.
+          </p>
+          {status.denial ? (
+            <p>İtirazın reddedildi. {status.denial}</p>
+          ) : status.sent ? (
+            <p role="status">
+              İtirazın incelemede. Sonucu tekrar giriş yaparak öğrenebilirsin.
+            </p>
+          ) : (
+            <Form
+              button="İtirazı gönder"
+              submit={async (d) => {
+                await api("appeal", "POST", d);
+                update((x) => x + 1);
+              }}
+            >
+              <label>
+                Kararın neden tekrar incelenmesini istiyorsun?
+                <textarea
+                  name="message"
+                  rows={5}
+                  required
+                  minLength={10}
+                  maxLength={1000}
+                />
+              </label>
+              <small>
+                Bu karar için bir kez itiraz edebilirsin. Şifre, kimlik veya
+                iletişim bilgilerini ekleme.
+              </small>
+            </Form>
+          )}
+        </div>
+      )}
     </Modal>
   );
 }

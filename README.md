@@ -63,7 +63,18 @@ Bot önlemleri gizli form alanları, e-posta doğrulaması, istek ve gönderi s�
 
 ## Yönetim ve kulüp
 
-Yetkili bir kullanıcı **Hesabım → Yönetici paneli** üzerinden şikâyetleri, üye aramasını ve işlem geçmişini sayfalar halinde görür. Şikâyeti reddedebilir, içeriği kaldırabilir, üyeyi 1, 7 veya 30 gün ya da süresiz uzaklaştırabilir ve yeniden erişim verebilir. Hesabı silinen üyeye bağlı işlem kayıtları da silinir.
+**Hesabım → Yönetici paneli** içinde yetkiler hem ekranda hem sunucuda denetlenir. İlk kurucunun kimliği [manuel olarak doğrulanır](docs/manuel-kurulum.md). Eski moderatör hesapları moderatör olarak kalır.
+
+| Rol | Yetkiler |
+| --- | --- |
+| Üye | Paylaşım, anket, bildirim ve şikâyet |
+| Moderatör | Şikâyet yönetimi, içerik kaldırma ve geri alma, işlem geçmişi, 1/7/30 günlük uzaklaştırma |
+| Admin | Moderatör işlemleri, kalıcı uzaklaştırma, itiraz kararı ve duyuru |
+| Kurucu | Admin işlemleri, üye rolleri, kayıt ve bakım ayarları |
+
+Yetkili hesaplara ceza vermeden önce kurucunun rolü geri alması gerekir. Rol değişince açık oturumlar sonlanır. Uzaklaştırılan üye girişini doğruladığında 15 dakika geçerli bir itiraz ekranı açılır. Her uzaklaştırma için tek başvuru yapılabilir. Ret gerekçesi sonraki giriş denemesinde görülür. Kabulde üye yeniden giriş yapabilir.
+
+Bakım sırasında üyeler akışı okuyabilir. Yeni kayıtlar ve normal üyelerin içerik yazması durur. Gizlilik, güvenlik ve şikâyet araçları kullanılabilir. Kayıt tercihi bakım bitince yeniden uygulanır. Duyuru metnini boş kaydetmek duyuruyu kaldırır.
 
 **Profilim → Sayaç ve rozetler** ile tarih, yeni mezun durumu ve mülakat sayısı girilir. Gün hesabı Türkiye saatine göredir. 100. günde ve 10. mülakatta rozetler açılır. **İş buldum** sayacı durdurur. Yeniden aramaya başlamak başlangıç tarihini bugüne, mülakat sayısını sıfıra ayarlar.
 
@@ -84,6 +95,6 @@ npm.cmd run check
 Yalnızca ayrılmış geçici bir demo sunucusu açıkken Chrome ile `node scripts/smoke.mjs --write` geçici bir hesapla paylaşım akışını sınar.
 
 
-Kulüp tarayıcı testi için `DATA_DIR=.cache/club-test` ve `DEMO=1` ile hem sunucuyu hem `node scripts/club-smoke.mjs` komutunu aynı test ortamında çalıştırın. `DATABASE_URL` ile e-posta ve Turnstile değişkenleri boş olmalıdır. Bu test yerel bir geçici hesap oluşturup ona moderatör rolü verir ve sonunda hesabı siler.
+Kulüp tarayıcı testi için `DATA_DIR=.cache/club-test` ve `DEMO=1` ile hem sunucuyu hem `node scripts/club-smoke.mjs` komutunu aynı test ortamında çalıştırın. `DATABASE_URL` ile e-posta ve Turnstile değişkenleri boş olmalıdır. Bu test yerel bir geçici hesap oluşturup ona kurucu rolü verir ve sonunda hesabı siler.
 
 Çevrimdışı karışık işlem denemesi için `.venv\Scripts\python.exe -m scripts.load_smoke` çalıştırın. Kendi geçici veritabanını oluşturur. Normal geliştirmede tarayıcı yazma testlerini canlı veritabanına karşı çalıştırmayın.

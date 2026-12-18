@@ -60,6 +60,7 @@ export type User = {
   level: string;
   seeking: string;
   mod: boolean;
+  role?: "member" | "moderator" | "admin" | "founder";
   followers?: number;
   following?: number;
 };
@@ -90,7 +91,20 @@ export type Post = {
   saved: boolean;
   poll?: PollResult;
 };
+export const roleLabels = {
+  member: "Üye",
+  moderator: "Moderatör",
+  admin: "Admin",
+  founder: "Kurucu",
+};
+export type Site = {
+  announcement: string;
+  maintenance: boolean;
+  registrations: boolean;
+  version: number;
+};
 export type Home = {
+  site?: Site;
   operator?: string;
   contact?: string;
   backupDays?: number;
@@ -178,6 +192,9 @@ export async function api<T = unknown>(
     body: JSON.stringify(data),
   });
   const body = await r.json().catch(() => null);
+  if (r.status === 403 && body?.appeal === true) {
+    window.dispatchEvent(new Event("club-appeal"));
+  }
   if (!r.ok)
     throw Error(
       typeof body?.detail === "string"

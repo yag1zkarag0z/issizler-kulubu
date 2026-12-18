@@ -18,13 +18,13 @@ const page = await browser.newPage({
 });
 const name = "club" + Date.now(),
   email = name + "@example.com";
-const code = (purpose) =>
+const code = (purpose, address = email) =>
   readFileSync(
     process.env.DATA_DIR +
       "/mailbox/" +
       purpose +
       "-" +
-      createHash("sha256").update(email).digest("hex") +
+      createHash("sha256").update(address).digest("hex") +
       ".txt",
     "utf8",
   );
@@ -192,7 +192,7 @@ try {
   await fill("password", "Reset123456!");
   execFileSync(
     process.env.PYTHON || ".venv/Scripts/python.exe",
-    ["-m", "api.mod", name],
+    ["-m", "api.mod", name, "--founder"],
     {
       env: {
         ...process.env,
@@ -206,6 +206,90 @@ try {
   await click("Üyeler");
   await modal.locator(".row").first().waitFor();
   await shot("club-admin");
+  await click("İtirazlar");
+  await modal.getByText("Bekleyen itiraz yok.").waitFor();
+  await click("Kulüp ayarları");
+  await fill("announcement", "Yayın provası");
+  await modal.locator("[name=maintenance]").check();
+  await click("Ayarları kaydet");
+  await page.locator(".clubNotice").getByText("Bakım sürüyor").waitFor();
+  await page.locator(".clubNotice").getByText("Yayın provası").waitFor();
+  await modal.locator("[name=maintenance]:checked").waitFor();
+  await modal.locator("[name=maintenance]").uncheck();
+  await fill("announcement", "");
+  await click("Ayarları kaydet");
+  await page.locator(".clubNotice").first().waitFor({ state: "hidden" });
+  const second = await browser.newPage({
+    baseURL,
+    viewport: { width: 390, height: 844 },
+  });
+  second.setDefaultTimeout(6000);
+  try {
+    const other = {
+      name: name + "b",
+      email: name + "b@example.com",
+      password: "Test98765!",
+    };
+    const register = "/api/auth/register";
+    assert.ok((await second.request.post(register, { data: other })).ok());
+    const response = await second.request.post(register, {
+      data: { ...other, code: code("verify", other.email) },
+    });
+    const { id } = await response.json();
+    assert.ok(id);
+    await click("Üyeler");
+    await modal.locator(".adminSearch input").fill(other.name);
+    await click("Ara", modal);
+    await modal.locator(".row").filter({ hasText: other.name }).first().click();
+    await modal.locator("select[name=role]").selectOption("moderator");
+    await modal.locator("input[name=reason]").fill("Görev değişimi");
+    await click("Rolü güncelle");
+    await modal.getByText("Moderatör", { exact: true }).first().waitFor();
+    assert.equal(
+      (await (await second.request.get("/api/home")).json()).me,
+      null,
+    );
+    assert.ok(
+      (
+        await page.request.put("/api/admin/roles/" + id, {
+          data: { role: "member", reason: "Görev bitti" },
+        })
+      ).ok(),
+    );
+    assert.ok(
+      (
+        await page.request.post("/api/admin/" + id, {
+          data: { days: 7, reason: "Test kararı" },
+        })
+      ).ok(),
+    );
+    await second.goto("/");
+    await click("Menü", second);
+    await click("Giriş Yap", second.locator(".left"));
+    const dialog = second.getByRole("dialog");
+    await dialog.locator("[name=email]").fill(other.email);
+    await dialog.locator("[name=password]").fill(other.password);
+    await click("Giriş Yap", dialog);
+    await dialog
+      .locator("[name=message]")
+      .fill("Yeniden inceleme rica ediyorum.");
+    await click("İtirazı gönder", dialog);
+    await dialog.getByText(/İtirazın incelemede/).waitFor();
+    await click("Kapat", modal);
+    await click("Hesabım");
+    await click("Yönetici paneli");
+    await click("İtirazlar", modal);
+    await modal.locator("[name=result]").first().selectOption("accept");
+    await modal.locator("[name=reason]").first().fill("Karar geri alındı");
+    await click("Kararı kaydet", modal);
+    await modal.getByText("Bekleyen itiraz yok.").waitFor();
+    assert.ok(
+      (await second.request.post("/api/auth/login", { data: other })).ok(),
+    );
+    assert.ok((await second.request.delete("/api/account")).ok());
+  } finally {
+    await second.close();
+  }
   await click("İşlem geçmişi");
   await click("Kapat");
   assert.deepEqual(errors, []);

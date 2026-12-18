@@ -2,6 +2,8 @@
 
 Sadece hesap sahibinin yapacağı işlemler burada. Sırları sohbet, ekran görüntüsü veya Git ile paylaşma. Anahtarları Vercel projesindeki **Settings → Environment Variables → Production** alanına ekle. Önizleme için ayrı ve gerçek üye verisi içermeyen bir veritabanı kullan.
 
+**Önce Google hesabıyla kurucu olabilirsin.** Bunun için 4. bölüme geç. E-posta alan adı ve Resend ayarları Google hesabıyla giriş için zorunlu değil.
+
 ## 1. E-posta için alan adını doğrula
 
 - [ ] [Resend → Domains](https://resend.com/domains) içinde kontrol ettiğin alan adını veya bir alt alanını ekle. Alan adının DNS paneline Resend’in gösterdiği SPF ve DKIM kayıtlarını adlarıyla birlikte gir. **Verified** durumunu bekle. Mevcut mail hizmetinin kayıtlarını silme. [Alan adı doğrulama rehberi](https://resend.com/docs/dashboard/domains/introduction)
@@ -26,14 +28,15 @@ Bu üç değer herkese açık görünür. Metni gerçek işleyişe göre incelet
 
 ## 4. Kurucu hesabı ve gerçek teslimat
 
-- [ ] Önce e-posta ve şifreyle kendi hesabını aç. Sekiz haneli kodu gir. Şifremi unuttum adımını dene, yeni şifreyle giriş yap. İkinci bir adresle de teslimatı ve adres değişimini dene. Google denemesi için farklı bir e-posta kullan. Aynı adresli hesaplar otomatik birleştirilmez.
+- [ ] Google ile devam et düğmesini kullan. Profilinde görünen takma adı not al veya kendi adını seç. Sonraki girişlerinde de aynı Google hesabını kullan.
+- [ ] E-posta hizmeti açılınca farklı bir adresle e-posta ve şifre kaydını dene. Sekiz haneli kodu gir. Şifremi unuttum adımını dene, yeni şifreyle giriş yap. İkinci bir adresle de teslimatı ve adres değişimini dene. Google denemesi için farklı bir e-posta kullan. Aynı adresli hesaplar otomatik birleştirilmez.
 - [ ] Neon panelinde **Production → Connect** üzerinden standart TLS bağlantı adresini kopyala. Proje klasöründe PowerShell aç. `takma_ad` yerine kayıtlı adını yaz.
 
 ```powershell
-.\.venv\Scripts\python.exe -m api.mod takma_ad --neon
+.\.venv\Scripts\python.exe -m api.mod takma_ad --neon --founder
 ```
 
-- [ ] Bağlantı adresini ve kayıtlı e-postayı yalnız gizli terminal istemlerine yapıştır. Gösterilen sunucu, veritabanı ve kullanıcı doğruysa `ONAY` yaz. Oturumlar kapanır. Tekrar şifre ve e-posta koduyla giriş yap. **Hesabım → Yönetici paneli** görünmeli. Normal üyeye görünmemeli. Rolü kaldırmak için aynı komutun sonuna `--revoke` ekle.
+- [ ] Bağlantı adresini ve kayıtlı e-postayı yalnız gizli terminal istemlerine yapıştır. Gösterilen sunucu, veritabanı ve kullanıcı doğruysa `ONAY` yaz. Oturumlar kapanır. Aynı Google hesabıyla tekrar giriş yap. Şifreyle kayıtlı yetkililer ise girişte e-posta kodu alır. **Hesabım → Yönetici paneli** görünmeli. Normal üyeye görünmemeli. Panelde **Üyeler** sekmesinden bir kişi seçerek admin veya moderatör rolü ver. Rol değişimi tüm oturumlarını kapatır. İlk kayıt kendiliğinden kurucu olmaz. İkinci kurucu atanamaz. Kurucu rolünü kaldırmak için aynı komutun sonuna `--revoke` ekle.
 - [ ] Yedek sorumluyu ve itirazları kimin yanıtlayacağını seç. Test ortamında iki hesapla şikâyet, içeriği kaldırma ve geri alma, geçici uzaklaştırma ve itiraz bildirimi provası yap. Test kullanıcısının verilerini indir ve hesabını sil.
 
 ## 5. Canlı kontrol, yedek ve geri dönüş
@@ -62,3 +65,17 @@ $dosya = Join-Path $HOME ("kulup-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".du
 - [ ] Üye ve gönderi sayılarını karşılaştır. Oturumlar, oturum ayrıntıları, doğrulama kodları ve kısa süreli istek sayaçları kopyalanmaz. Test kopyasını güvenle kaldır. Yedek sıklığını, silme takvimini ve geri dönüşte sonradan gelen silme taleplerini yeniden uygulama sürecini belirle. Bu araç elle çalışır. CI yalnız geçici verilerle prova yapar.
 - [ ] Vercel ve Neon kullanım bildirimlerini, GitHub Actions hata bildirimlerini ve sorumlu e-posta adresini kontrol et. Sık erişilebilirlik kontrolünde `/api/live` kullan. `/api/health` veritabanını da uyandırabilir. Kesinti uyarısının ulaştığını doğrula.
 - [ ] Son çalışan dağıtımı işaretle. Test projesinde önceki sürüme geçip tekrar güncel sürüme dönmeyi dene. Kodun geri alınması veritabanını eski haline getirmez. Kritik şema değişimlerinde ayrı kurtarma planı uygula.
+
+## 6. X hesabı ve ilk paylaşımlar
+
+- [ ] Hesap adını İşsizler Kulübü seç. Kullanıcı adı önerileri **issizlerkulubu** ve **issizlerkulubutr**. Müsaitliği kayıt ekranında kontrol et. İki adımlı doğrulamayı aç.
+- [ ] Profilde mor kulüp amblemini kullan. Açıklama önerisi aşağıda.
+
+> İş arayanların, yeni mezunların ve “size döneceğiz” cümlesini ezberleyenlerin buluşma yeri. Mülakatlar, ret mailleri ve iş bulma hikâyeleri.
+
+- [ ] Özel alan adın hazır olana kadar profil bağlantısında mevcut Vercel adresini kullan. Kayıt ve gizlilik kontrolünden sonra ilk gönderi önerisi aşağıda.
+
+> “En geç cuma günü döneriz” dediler. Hangi cuma olduğunu sormayı unuttum. Siz en uzun ne kadar beklediniz? İşsizler Kulübü’nde takma adla ya da anonim anlatabilirsiniz. https://issizler-kulubu.vercel.app/
+
+- [ ] Kulüpte kurucu hesabından ilk anketi aç. “İş ararken en çok hangi aşama yoruyor?” seçenekleri ilan bulmak, başvuru formu, mülakat, dönüş beklemek.
+- [ ] Mülakat deneyimleri başlığına “Son görüşmende keşke ben de şunu sorsaydım dediğin bir soru var mı?” yaz. Ret maili paylaşırken kişisel bilgilerin çıkarılması gerektiğini hatırlat.

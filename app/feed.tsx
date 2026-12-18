@@ -24,6 +24,7 @@ import {
   ChartNoAxesColumn,
   LogOut,
   Shield,
+  Megaphone,
   UserRound,
   ArrowLeft,
 } from "lucide-react";
@@ -324,12 +325,14 @@ function Header({ feed, showDrawer }: { feed: Feed; showDrawer: () => void }) {
               <button className="login" onClick={() => open({ type: "login" })}>
                 Giriş Yap
               </button>
-              <button
-                className="primary register"
-                onClick={() => open({ type: "register" })}
-              >
-                Üye Ol
-              </button>
+              {home.site?.registrations !== false && (
+                <button
+                  className="primary register"
+                  onClick={() => open({ type: "register" })}
+                >
+                  Üye Ol
+                </button>
+              )}
             </>
           )}
         </div>
@@ -687,12 +690,17 @@ export default function FeedPage() {
     if (id) modal({ type: "thread", id });
     else if (new URLSearchParams(location.search).has("kurallar"))
       modal({ type: "about" });
+    const appeal = () => open({ type: "appeal" });
+    if (new URLSearchParams(location.search).has("itiraz")) appeal();
+    window.addEventListener("club-appeal", appeal);
     const loginError = new URLSearchParams(location.search).get("login");
     if (loginError) {
       toast(
-        loginError === "existing"
-          ? "Bu e-posta kayıtlı. Mevcut giriş yöntemini kullan."
-          : "Google girişi tamamlanamadı.",
+        loginError === "closed"
+          ? "Yeni üyelikler geçici olarak kapalı."
+          : loginError === "existing"
+            ? "Bu e-posta kayıtlı. Mevcut giriş yöntemini kullan."
+            : "Google girişi tamamlanamadı.",
       );
       history.replaceState(null, "", "/");
     }
@@ -700,7 +708,10 @@ export default function FeedPage() {
       if (e.key === "Escape") open(null);
     };
     window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
+    return () => {
+      window.removeEventListener("keydown", esc);
+      window.removeEventListener("club-appeal", appeal);
+    };
   }, []);
   useEffect(() => {
     let active = true;
@@ -865,7 +876,7 @@ export default function FeedPage() {
           ),
       }}
     >
-      {home.me && home.welcome && !popup && (
+      {home.me && home.welcome && !popup && !home.site?.maintenance && (
         <Welcome
           finish={() => {
             setHome((h) => ({ ...h, welcome: false }));
@@ -877,6 +888,27 @@ export default function FeedPage() {
       <div className="layout main">
         <Left feed={feed} drawer={drawer} close={() => setDrawer(false)} />
         <main>
+          {home.site?.maintenance && (
+            <div className="clubNotice" role="status">
+              <Shield size={18} />
+              <div>
+                <strong>Bakım sürüyor</strong>
+                <p>
+                  Akışı okuyabilirsin. Yeni üyelik ve paylaşım geçici olarak
+                  kapalı.
+                </p>
+              </div>
+            </div>
+          )}
+          {home.site?.announcement && (
+            <aside className="clubNotice">
+              <Megaphone size={18} />
+              <div>
+                <strong>Kulüp duyurusu</strong>
+                <p>{home.site.announcement}</p>
+              </div>
+            </aside>
+          )}
           {heading !== "Topluluk Akışı" && (
             <div className="heading">
               <h1>
@@ -978,17 +1010,21 @@ export default function FeedPage() {
               </select>
             </div>
           )}
-          {!feed.board && !feed.q && feed.scope !== "saved" && home.club && (
-            <Composer
-              key={[
-                home.me?.id,
-                home.me?.name,
-                home.club ? "loaded" : "loading",
-                feed.category,
-              ].join(":")}
-              category={feed.category}
-            />
-          )}
+          {(!home.site?.maintenance || home.me?.mod) &&
+            !feed.board &&
+            !feed.q &&
+            feed.scope !== "saved" &&
+            home.club && (
+              <Composer
+                key={[
+                  home.me?.id,
+                  home.me?.name,
+                  home.club ? "loaded" : "loading",
+                  feed.category,
+                ].join(":")}
+                category={feed.category}
+              />
+            )}
           {!feed.q && !feed.scope && !feed.board && feed.category === -1 && (
             <>
               <DailyLink />

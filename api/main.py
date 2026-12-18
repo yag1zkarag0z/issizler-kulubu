@@ -18,6 +18,7 @@ from sqlalchemy import and_, func, or_, select
 
 from . import trends as trending
 from .community import (
+    clear_appeal,
     router as club_router,
     excluded,
     blocked,
@@ -25,7 +26,7 @@ from .community import (
     career_info,
     log,
 )
-from .models import Career, Filter, Board, PostDetail, Preference, Removal
+from .models import SiteSettings, Career, Filter, Board, PostDetail, Preference, Removal
 from .membership import (
     router as member_router,
     GOOGLE,
@@ -171,6 +172,7 @@ def person(u, pref=None):
         )
     }
 
+    data["role"] = u.role
     if pref and not pref.details:
         for k in ("bio", "sector", "job", "level"):
             data[k] = ""
@@ -384,6 +386,7 @@ def home(city: str = "", personal: bool = True, db=DB, u=OPTIONAL):
     pref = db.get(Preference, u.id) if u else None
     return dict(
         me={**person(u), **career_info(db.get(Career, u.id), True)} if u else None,
+        site=db.get(SiteSettings, 1).public(),
         contact=os.getenv("CONTACT_EMAIL", ""),
         backupDays=maintenance.DAYS,
         operator=os.getenv("SITE_OPERATOR", ""),
@@ -902,10 +905,22 @@ def moderate(rid: int, action: str, db=DB, u=Depends(moderator)):
             )
         )
     if action in ("remove", "ban"):
-        owner = db.get(User, p.user)
+        owner = db.query(User).filter_by(id=p.user).with_for_update().first()
+        if owner.mod and (
+            owner.role == "founder"
+            or u.role == "moderator"
+            or (owner.role == "admin" and u.role != "founder")
+        ):
+            raise HTTPException(403, "Bu yetkilinin içeriğini kaldıramazsın.")
         if action == "ban":
+            if u.role == "moderator":
+                raise HTTPException(
+                    403, "Kalıcı uzaklaştırma için admin yetkisi gerekiyor."
+                )
             if owner.mod:
                 raise HTTPException(403, "Moderatör askıya alınamaz.")
+            if not owner.banned:
+                clear_appeal(db, owner.id)
             owner.banned = True
             db.query(Login).filter_by(user=p.user).delete()
         hide_content(db, p)

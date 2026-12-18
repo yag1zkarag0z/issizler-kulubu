@@ -10,7 +10,8 @@ import time
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
-from sqlalchemy import text, inspect
+from sqlalchemy import text, inspect, select
+from .models import SiteSettings, AppealPass, Appeal, User
 from .models import (
     DATA,
     Base,
@@ -119,6 +120,19 @@ def migrate():
                 dict(t=now()),
             )
 
+        if not db.execute(
+            text("SELECT 1 FROM schema_versions WHERE version=4")
+        ).first():
+            if "staff_role" not in {
+                col["name"] for col in inspect(db).get_columns("users")
+            }:
+                db.execute(text("ALTER TABLE users ADD COLUMN staff_role VARCHAR(16)"))
+            db.execute(SiteSettings.__table__.insert().values(id=1))
+            db.execute(
+                text("INSERT INTO schema_versions(version,applied) VALUES(4,:t)"),
+                dict(t=now()),
+            )
+
 
 def verified(path):
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
@@ -184,10 +198,19 @@ def clean():
             ):
                 path.unlink(missing_ok=True)
     with Session.begin() as db:
+        db.query(AppealPass).filter(AppealPass.expires <= clock).delete()
         db.query(RequestBucket).filter(RequestBucket.expires <= clock).delete()
         db.query(Login).filter(Login.expires <= clock).delete()
         db.query(Challenge).filter(Challenge.created <= clock - 600).delete()
         db.query(Note).filter(Note.created < clock - 90 * 86400).delete()
+        expired = (
+            select(Suspension.user)
+            .join(User, User.id == Suspension.user)
+            .where(Suspension.until <= clock, User.banned.is_(False))
+        )
+        db.query(Appeal).filter(Appeal.user.in_(expired)).delete(
+            synchronize_session=False
+        )
         db.query(Suspension).filter(Suspension.until <= clock).delete()
 
 

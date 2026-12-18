@@ -94,6 +94,16 @@ class User(Record, Base):
     level = Column(String, default="")
     seeking = Column(String, default="")
     mod = Column(Boolean, default=False)
+    staff_role = Column(String(16))
+
+    @property
+    def role(self):
+        if not self.mod:
+            return "member"
+        return (
+            self.staff_role if self.staff_role in ("admin", "founder") else "moderator"
+        )
+
     banned = Column(Boolean, default=False)
     active = Column(Integer, default=now)
 
@@ -313,3 +323,34 @@ class Removal(Base):
     post = link("posts", primary_key=True)
     origin = link("posts", nullable=False, index=True)
     created = Column(Integer, default=now)
+
+
+class SiteSettings(Base):
+    __tablename__ = "site_settings"
+    id = Column(Integer, primary_key=True)
+    announcement = Column(String(500), default="", nullable=False)
+    maintenance = Column(Boolean, default=False, nullable=False)
+    registrations = Column(Boolean, default=True, nullable=False)
+    version = Column(Integer, default=1, nullable=False)
+
+    def public(self):
+        return dict(
+            announcement=self.announcement,
+            maintenance=self.maintenance,
+            registrations=self.registrations and not self.maintenance,
+            version=self.version,
+        )
+
+
+class Appeal(Record, Base):
+    __tablename__ = "appeals"
+    user = link(unique=True, nullable=False)
+    message = Column(String(1000), nullable=False)
+    denial = Column(String(250))
+
+
+class AppealPass(Base):
+    __tablename__ = "appeal_passes"
+    digest = Column(String(64), primary_key=True)
+    user = link(nullable=False, index=True)
+    expires = Column(Integer, nullable=False, index=True)

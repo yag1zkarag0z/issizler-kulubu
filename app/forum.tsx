@@ -1,7 +1,7 @@
 import { Daily } from "./daily";
 import { useDraft, clearDrafts } from "./drafts";
 import { PreferencesForm, Sessions, Network, EmailForm, Pager } from "./member";
-import { Account, Security, UserFilter } from "./access";
+import { Account, Security, UserFilter, AppealForm } from "./access";
 import { BoardTag, BoardForm, Career, Counter } from "./club";
 import { Admin } from "./admin";
 import { ReactNode, useState, useEffect } from "react";
@@ -28,6 +28,7 @@ import {
   User,
   Post,
   PollResult,
+  roleLabels,
   Popup,
   Avatar,
   Category,
@@ -37,6 +38,16 @@ import {
   useData,
   cats,
 } from "./shared";
+
+function Badge({ user }: { user?: User | null }) {
+  if (!user?.mod) return null;
+  return (
+    <span className="roleMark" data-role={user.role}>
+      <ShieldCheck size={13} />
+      {roleLabels[user.role ?? "moderator"]}
+    </span>
+  );
+}
 
 export function PollEditor({
   duration,
@@ -218,7 +229,7 @@ function Author({ user, comment }: { user: User | null; comment: boolean }) {
       >
         <Avatar user={user} size={comment ? 32 : 46} />
         <span>{user?.name || "Anonim"}</span>
-        {user?.mod && <ShieldCheck size={15} />}
+        <Badge user={user} />
         {preview && user && (
           <span className="profilePreview" aria-hidden="true">
             <b>{user.name}</b>
@@ -660,7 +671,9 @@ function Profile({ id }: { id: Popup["id"] }) {
       <div className="profile">
         <Avatar user={user} size={68} />
         <div>
-          <h2>{user.name}</h2>
+          <h2>
+            {user.name} <Badge user={user} />
+          </h2>
           <p>
             {user.job} {user.sector && "· " + user.sector}
           </p>
@@ -828,7 +841,7 @@ function Notifications() {
   );
 }
 function Reports() {
-  const { revision, refresh, toast } = useClub();
+  const { revision, refresh, toast, home } = useClub();
   const [page, flip] = useState(0);
   const [search, find] = useState("");
   const list = useData<
@@ -854,13 +867,18 @@ function Reports() {
             {[
               ["dismiss", "Reddet"],
               ["remove", "İçeriği kaldır"],
-              ["ban", "Kaldır ve askıya al"],
+              ...(home.me?.role === "moderator"
+                ? []
+                : [["ban", "Kaldır ve kalıcı uzaklaştır"]]),
             ].map(([a, t]) => (
               <button
                 className="secondary"
                 key={a}
                 onClick={async () => {
-                  if (a === "ban" && !confirm("Hesap askıya alınsın mı?"))
+                  if (
+                    a === "ban" &&
+                    !confirm("Hesap kalıcı olarak uzaklaştırılsın mı?")
+                  )
                     return;
                   try {
                     await api("reports/" + r.id + "?action=" + a, "POST");
@@ -967,6 +985,8 @@ export function Overlays({ p, children }: { p: Popup; children: ReactNode }) {
       return <Notifications />;
     case "thread":
       return <Thread id={p.id} />;
+    case "appeal":
+      return <AppealForm />;
     case "reports":
       return <Reports />;
     case "create":

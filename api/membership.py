@@ -18,7 +18,17 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from . import mail
-from .auth import DB, ME, ORIGIN, COGNITO, login, hasher, digest
+from .auth import (
+    registration_open,
+    restricted_response,
+    DB,
+    ME,
+    ORIGIN,
+    COGNITO,
+    login,
+    hasher,
+    digest,
+)
 from .models import (
     PROD,
     Preference,
@@ -275,6 +285,8 @@ def google_callback(request: Request, state: str = "", code: str = "", db=DB):
         email = claims["email"].lower()
         if db.query(User).filter_by(email=email).first():
             return RedirectResponse("/?login=existing")
+        if not registration_open(db):
+            return RedirectResponse("/?login=closed")
         u = User(name="uye_" + secrets.token_hex(5), email=email)
         db.add(u)
         db.flush()
@@ -286,11 +298,12 @@ def google_callback(request: Request, state: str = "", code: str = "", db=DB):
         )
     from .auth import suspended
 
-    res = RedirectResponse("/?login=failed" if u.banned or suspended(db, u) else "/")
-    res.delete_cookie("club_flow")
     if u.banned or suspended(db, u):
-        return res
-    login(db, u, res, request)
+        res = restricted_response(db, u, True)
+    else:
+        res = RedirectResponse("/")
+        login(db, u, res, request)
+    res.delete_cookie("club_flow")
     return res
 
 

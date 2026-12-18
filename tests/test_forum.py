@@ -136,6 +136,7 @@ def test_moderation():
     b, _ = member("okur")
     with Session.begin() as db:
         db.get(User, mid).mod = True
+        db.get(User, mid).staff_role = "admin"
     pid = post(a)
     reply = post(b, parent=pid)
     assert b.post(f"/api/report/{pid}", json={"text": "Spam"}).is_success
@@ -653,6 +654,36 @@ def test_google_mock_and_conflict(monkeypatch):
     )
     assert requester.get("/api/home").json()["me"] is None
 
+    from api.mod import set_role
+    from api.models import SiteSettings
+
+    def google_return():
+        uri = requester.get("/api/google").headers["location"]
+        p = parse_qs(urlsplit(uri).query)
+        claims.update(nonce=p["nonce"][0])
+        return requester.get(callback + p["state"][0]).headers["location"]
+
+    with Session.begin() as db:
+        db.get(SiteSettings, 1).registrations = False
+        name = db.query(User).filter_by(email=claims["email"]).one().name
+        set_role(db, name, True, claims["email"], "founder")
+    try:
+        claims.update(email="newgoogle@example.com")
+        assert google_return() == "/?login=closed"
+        claims.update(sub="google-test-1", email="google_user@example.com")
+        assert google_return() == "/"
+        assert requester.get("/api/home").json()["me"]["role"] == "founder"
+        with Session.begin() as db:
+            set_role(db, name, False, claims["email"], "founder")
+            db.query(User).filter_by(name=name).one().banned = True
+        assert google_return() == "/?itiraz"
+        assert requester.get("/api/appeal").is_success
+        assert requester.get("/api/admin").status_code == 401
+    finally:
+        with Session.begin() as db:
+            db.get(SiteSettings, 1).registrations = True
+            db.query(User).filter_by(name=name).delete()
+
 
 def test_long_thread_and_anonymous_filters():
     from api.models import Post
@@ -1024,3 +1055,154 @@ def test_backup_targets(tmp_path):
     assert path.read_bytes() == b"before"
     with pytest.raises(ValueError):
         restore(path, {"PGDATABASE": "production"})
+
+
+def test_founder_permissions_and_access():
+    from api.mod import set_role
+
+    owner, oid = member("kurucutest")
+    admin, aid = member("admintest")
+    m, mid = member("modtest")
+    normal, uid = member("uyetest")
+    with Session.begin() as db:
+        set_role(db, "kurucutest", True, "kurucutest@example.com", "founder")
+        with pytest.raises(ValueError):
+            set_role(db, "admintest", True, "admintest@example.com", "founder")
+
+    def sign_in(client, name):
+        return client.post(
+            "/api/auth/login",
+            json=dict(email=name + "@example.com", password="Test12345!"),
+        )
+
+    def role(c, i, value):
+        return c.put(
+            f"/api/admin/roles/{i}", json=dict(role=value, reason="Deneme yetkisi")
+        )
+
+    assert sign_in(owner, "kurucutest").is_success
+    assert owner.get("/api/home").json()["me"]["role"] == "founder"
+    assert role(owner, oid, "member").status_code == 403
+    assert role(owner, aid, "admin").is_success
+    assert role(owner, mid, "moderator").is_success
+    assert admin.get("/api/admin").status_code == 401
+    assert sign_in(admin, "admintest").is_success
+    assert sign_in(m, "modtest").is_success
+    assert role(admin, uid, "admin").status_code == 403
+    assert role(m, aid, "member").status_code == 403
+    assert role(normal, uid, "admin").status_code == 403
+    assert role(owner, uid, "founder").status_code == 422
+    assert normal.get(f"/api/users/{mid}").json()["role"] == "moderator"
+    ban = {"days": -1, "reason": "Kalıcı uzaklaştırma"}
+    assert m.post(f"/api/admin/{uid}", json=ban).status_code == 403
+    pid = post(normal)
+    assert owner.post(f"/api/report/{pid}", json={"text": "Spam"}).is_success
+    rid = m.get("/api/reports").json()[0]["id"]
+    assert m.post(f"/api/reports/{rid}?action=ban").status_code == 403
+    assert m.post(f"/api/reports/{rid}?action=remove").is_success
+    assert admin.post(f"/api/admin/{uid}", json=ban).is_success
+    assert m.post(f"/api/admin/{uid}", json={**ban, "days": 0}).status_code == 403
+    assert role(owner, uid, "admin").status_code == 400
+    assert role(owner, aid, "member").is_success
+    assert admin.get("/api/admin").status_code == 401
+    assert any(
+        x["action"] == "Admin → Üye" for x in owner.get("/api/admin").json()["history"]
+    )
+    assert owner.delete("/api/account").is_success
+
+
+def test_site_controls_and_closed_signup():
+    from api.models import SiteSettings
+
+    owner, oid = member("siteowner")
+    admin, aid = member("siteadmin")
+    m, mid = member("sitemod")
+    c, _ = member("siteuser")
+    with Session.begin() as db:
+        for uid, role in [(oid, "founder"), (aid, "admin"), (mid, "moderator")]:
+            x = db.get(User, uid)
+            x.mod = True
+            x.staff_role = role
+    settings = owner.get("/api/home").json()["site"]
+    data = {**settings, "announcement": "Kulüp haberi"}
+    url = "/api/admin/settings"
+    try:
+        assert m.put(url, json=data).status_code == 403
+        assert admin.put(url, json=data).is_success
+        assert owner.put(url, json=data).status_code == 409
+        data = c.get("/api/home").json()["site"]
+        assert data["announcement"] == "Kulüp haberi"
+        data.update(maintenance=True)
+        assert admin.put(url, json=data).status_code == 403
+        assert owner.put(url, json=data).is_success
+        assert c.get("/api/posts").is_success
+        assert c.post("/api/posts", json={"body": "Deneme"}).status_code == 503
+        info = c.get("/api/home").json()["site"]
+        assert info["maintenance"] and not info["registrations"]
+
+        def register():
+            return c.post(
+                "/api/auth/register",
+                json=dict(
+                    name="newuser", email="newuser@example.com", password="Password22"
+                ),
+            )
+
+        assert register().status_code == 403
+        assert owner.put(url, json={**info, "maintenance": False}).is_success
+        assert register().status_code == 403
+        assert post(c)
+        assert c.post("/api/logout").is_success
+        assert c.post(
+            "/api/auth/login",
+            json=dict(email="siteuser@example.com", password="Test12345!"),
+        ).is_success
+    finally:
+        with Session.begin() as db:
+            site = db.get(SiteSettings, 1)
+            site.registrations = True
+            site.maintenance = False
+            site.announcement = ""
+            db.get(User, oid).staff_role = None
+
+
+def test_ban_appeal_isolated_and_reviewed():
+    admin, aid = member("itirazadmin")
+    m, mid = member("itirazmod")
+    user, uid = member("itirazci")
+    with Session.begin() as db:
+        db.get(User, aid).mod = True
+        db.get(User, aid).staff_role = "admin"
+        db.get(User, mid).mod = True
+    payload = dict(message="İçeriğin tekrar incelenmesini istiyorum.")
+    credentials = dict(email="itirazci@example.com", password="Test12345!")
+    for days in [7, -1]:
+        assert admin.post(
+            f"/api/admin/{uid}", json=dict(days=days, reason="Örnek karar")
+        ).is_success
+        assert user.get("/api/appeal").status_code == 403
+        assert (
+            user.post(
+                "/api/auth/login", json={**credentials, "password": "wrongpass"}
+            ).status_code
+            == 401
+        )
+        assert user.post("/api/appeal", json=payload).status_code == 403
+        r = user.post("/api/auth/login", json=credentials)
+        assert r.status_code == 403 and r.json()["appeal"]
+        assert user.get("/api/home").json()["me"] is None
+        assert not user.get("/api/appeal").json()["sent"]
+        assert user.post("/api/appeal", json=payload).is_success
+        assert user.post("/api/appeal", json=payload).status_code == 409
+        assert not m.get("/api/admin").json()["appeals"]
+        item = admin.get("/api/admin").json()["appeals"][0]
+        path = "/api/admin/appeals/" + str(item["id"])
+        review = dict(accept=days == -1, reason="İnceleme sonucu")
+        assert m.post(path, json=review).status_code == 403
+        assert admin.post(path, json=review).is_success
+        assert admin.post(path, json=review).status_code == 409
+        if days == 7:
+            assert user.get("/api/appeal").json()["denial"] == review["reason"]
+        else:
+            assert user.get("/api/appeal").status_code == 403
+            assert user.post("/api/auth/login", json=credentials).is_success
