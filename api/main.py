@@ -3,7 +3,7 @@ import asyncio
 import html
 from contextlib import suppress
 from fastapi.responses import HTMLResponse, PlainTextResponse, Response
-from . import maintenance, daily
+from . import maintenance, daily, protection, mail
 from fastapi.staticfiles import StaticFiles
 import os
 import re
@@ -115,13 +115,17 @@ async def guard(req: Request, call_next):
             return JSONResponse({"detail": "İstek çok büyük."}, 413)
         group = "auth" if path.startswith(("/api/auth", "/api/access")) else "write"
         tick = now() // 60
-        key = f"ik:{tick}:{req.client.host}:{group}"
+        addr = protection.client_address(req)
+        key = (tick, addr, group)
         if tick != minute:
             limits.clear()
             minute = tick
         limits[key] += 1
         count = limits[key]
-        if count > ({"auth": 15, "write": 90}[group]):
+        cap = {"auth": 15, "write": 90}[group]
+        if PROD and count <= cap:
+            count = await asyncio.to_thread(protection.increment, addr, group, tick)
+        if count > cap:
             return JSONResponse(
                 {"detail": "Çok sık işlem yaptın. Bir dakika sonra tekrar dene."}, 429
             )
@@ -383,7 +387,10 @@ def home(city: str = "", personal: bool = True, db=DB, u=OPTIONAL):
         contact=os.getenv("CONTACT_EMAIL", ""),
         backupDays=maintenance.DAYS,
         operator=os.getenv("SITE_OPERATOR", ""),
+        privacyDetails=os.getenv("PRIVACY_DETAILS", "").strip(),
         google=GOOGLE,
+        turnstileKey=protection.SITE_KEY,
+        emailAvailable=mail.configured(),
         welcome=bool(pref and pref.welcome),
         localPassword=bool(u and u.password),
         personal=personal,

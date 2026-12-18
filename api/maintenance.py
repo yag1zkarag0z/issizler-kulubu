@@ -11,7 +11,18 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from sqlalchemy import text, inspect
-from .models import DATA, Base, Session, engine, now, Login, Challenge, Note, Suspension
+from .models import (
+    DATA,
+    Base,
+    Session,
+    engine,
+    now,
+    RequestBucket,
+    Login,
+    Challenge,
+    Note,
+    Suspension,
+)
 
 log = logging.getLogger("uvicorn.error")
 BACKUPS = Path(os.getenv("BACKUP_DIR", str(DATA / "backups")))
@@ -173,6 +184,7 @@ def clean():
             ):
                 path.unlink(missing_ok=True)
     with Session.begin() as db:
+        db.query(RequestBucket).filter(RequestBucket.expires <= clock).delete()
         db.query(Login).filter(Login.expires <= clock).delete()
         db.query(Challenge).filter(Challenge.created <= clock - 600).delete()
         db.query(Note).filter(Note.created < clock - 90 * 86400).delete()

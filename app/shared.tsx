@@ -96,6 +96,9 @@ export type Home = {
   backupDays?: number;
   welcome?: boolean;
   google?: boolean;
+  turnstileKey?: string;
+  emailAvailable?: boolean;
+  privacyDetails?: string;
   localPassword?: boolean;
   me: User | null;
   following: number[];

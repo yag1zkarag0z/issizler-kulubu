@@ -1,3 +1,4 @@
+import { useBotCheck } from "./bot-check";
 import { useState, useRef, useEffect } from "react";
 import {
   CalendarDays,
@@ -287,6 +288,7 @@ export function Sessions() {
 }
 
 export function EmailForm() {
+  const check = useBotCheck("email");
   const [step, set] = useState<Record<string, string>>();
   const { open, refresh, toast } = useClub();
   const settings = useData<{ email: string }>("settings");
@@ -299,7 +301,7 @@ export function EmailForm() {
           const result = await api<{ pending?: boolean }>(
             "access/email",
             "POST",
-            { ...step, ...d },
+            { ...step, ...d, ...check.proof() },
           );
           if (result.pending) set(d);
           else {
@@ -338,6 +340,7 @@ export function EmailForm() {
             </label>
           </>
         )}
+        {check.widget}
       </Form>
     </Modal>
   );

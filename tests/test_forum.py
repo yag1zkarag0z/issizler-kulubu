@@ -10,6 +10,9 @@ os.environ.update(
     DATA_DIR=temp.name,
     COGNITO_DOMAIN="",
     SMTP_HOST="",
+    RESEND_API_KEY="",
+    TURNSTILE_SITE_KEY="",
+    TURNSTILE_SECRET_KEY="",
     S3_BUCKET="",
     REDIS_URL="",
     AI_URL="",
@@ -445,8 +448,9 @@ def test_welcome_network_and_settings():
     assert a.get(f"/api/network/{uid}?kind=followers").json()[0]["id"] == bid
     assert b.get(f"/api/network/{uid}?kind=followers").status_code == 403
     assert a.get(f"/api/network/{uid}?kind=suggestions").is_success
+    total = b.get("/api/insights").json()["summary"]["found"]
     assert b.post("/api/career/found").is_success
-    assert b.get("/api/insights").json()["summary"]["found"] >= 1
+    assert b.get("/api/insights").json()["summary"]["found"] == total
 
 
 def test_sessions_and_email():
@@ -590,7 +594,7 @@ def test_already_working_does_not_inflate_jobs():
         return a.get("/api/insights").json()["summary"]["jobs"]
 
     before = jobs()
-    assert a.post("/api/welcome", json={"action": "working"}).is_success
+    assert a.post("/api/welcome", json={"action": "working", "share": True}).is_success
     assert a.get("/api/home").json()["me"]["workingOnEntry"]
     assert jobs() == before
     assert a.post("/api/career/restart").is_success
@@ -747,10 +751,22 @@ def test_club_pulse_privacy_and_stage():
     def jobs():
         return b.get("/api/home").json()["club"]["jobs"]
 
+    def insights():
+        data = b.get("/api/insights").json()["summary"]
+        return data["found"], data["jobs"]
+
     before = jobs()
+    total, week = insights()
     assert a.post("/api/career/found").json()["stage"] == ""
     assert jobs() == before + 1
+    assert insights() == (total + 1, week + 1)
+    with Session.begin() as db:
+        db.get(User, uid).banned = True
+    assert insights() == (total, week) and jobs() == before
+    with Session.begin() as db:
+        db.get(User, uid).banned = False
     assert a.put("/api/settings", json=dict(career=False)).is_success
+    assert insights() == (total, week)
     assert jobs() == before
     assert a.post("/api/career/restart").json()["stage"] == ""
     assert a.put("/api/career", json=dict(stage="fake")).status_code == 422
@@ -823,3 +839,184 @@ def test_function_startup_is_lazy_and_retention_repeats(monkeypatch):
     monkeypatch.setattr(maintenance, "_next_cleanup", 0)
     maintenance.prepare_function()
     assert calls == ["schema", "cleanup", "cleanup"]
+
+
+def test_moderator_verification_and_second_factor(monkeypatch):
+    from api.mod import set_role
+    from api import auth
+    from api.models import Verified
+
+    name = "ownercheck"
+    email = name + "@example.com"
+    c, uid = member(name)
+    with Session.begin() as db:
+        with pytest.raises(ValueError):
+            set_role(db, name, True, "wrong@example.com")
+        set_role(db, name, True, email)
+    assert c.get("/api/home").json()["me"] is None
+    monkeypatch.setattr(auth, "PROD", True)
+    c = TestClient(app, base_url="https://testserver")
+    data = {"email": email, "password": "Test12345!"}
+    assert c.post("/api/auth/login", json=data).json()["pending"]
+    assert c.get("/api/admin").status_code == 401
+    code = mail.mailbox(email, "verify").read_text()
+    assert c.post("/api/auth/login", json={**data, "code": code}).is_success
+    assert c.get("/api/admin").is_success
+    with Session.begin() as db:
+        set_role(db, name, False, email)
+        db.query(Verified).filter_by(user=uid).delete()
+        with pytest.raises(ValueError):
+            set_role(db, name, True, email)
+    assert c.get("/api/admin").status_code == 401
+
+
+def test_resend_budget_preview_and_failure(monkeypatch):
+    import httpx
+    from unittest.mock import Mock
+    from api.models import Challenge, MailBudget
+
+    with Session.begin() as db:
+        db.query(MailBudget).delete()
+    monkeypatch.setattr(mail, "LOCAL", False)
+    monkeypatch.setattr(mail, "SENDER", "test@example.com")
+    monkeypatch.setattr(mail, "RESEND_KEY", "test-key")
+    monkeypatch.setattr(mail, "DAILY_LIMIT", 8)
+    send = Mock(
+        return_value=httpx.Response(
+            200, request=httpx.Request("POST", "https://api.resend.com/emails")
+        )
+    )
+    monkeypatch.setattr(httpx, "post", send)
+    c = TestClient(app)
+    data = dict(name="resenduser", email="resenduser@example.com", password="Password1")
+    monkeypatch.setattr(mail, "PREVIEW", True)
+    assert c.post("/api/auth/register", json=data).status_code == 503
+    send.assert_not_called()
+    monkeypatch.setattr(mail, "PREVIEW", False)
+    send.side_effect = httpx.TimeoutException("private-provider-message")
+    assert c.post("/api/auth/register", json=data).status_code == 503
+    with Session() as db:
+        assert not db.get(Challenge, (data["email"], "verify"))
+    send.side_effect = None
+    response = c.post("/api/auth/register", json=data)
+    assert response.json() == dict(pending=True, local=False)
+    assert send.call_args.args[0] == "https://api.resend.com/emails"
+    assert send.call_args.kwargs["headers"]["Authorization"] == "Bearer test-key"
+    assert send.call_args.kwargs["json"]["to"] == [data["email"]]
+    assert c.post("/api/auth/register", json=data).is_success and send.call_count == 2
+    with Session.begin() as db:
+        db.query(MailBudget).update({"attempts": 7})
+    assert (
+        c.post(
+            "/api/auth/register", json={**data, "email": "other@example.com"}
+        ).status_code
+        == 429
+    )
+    with Session.begin() as db:
+        mail.reserve_mail(db, mail.now(), priority=True)
+        from fastapi import HTTPException
+
+        with pytest.raises(HTTPException) as exc:
+            mail.reserve_mail(db, mail.now(), priority=True)
+        assert exc.value.status_code == 429
+        db.query(MailBudget).delete()
+
+
+def test_bot_protection(monkeypatch):
+    from api import auth, protection
+    from urllib.parse import urlsplit
+    from unittest.mock import Mock
+    import httpx
+
+    c, _ = member("botcheck")
+    monkeypatch.setattr(protection, "SITE_KEY", "public")
+    monkeypatch.setattr(protection, "SECRET", "private-credential")
+    home = c.get("/api/home")
+    assert (
+        home.json()["turnstileKey"] == "public"
+        and "private-credential" not in home.text
+    )
+    data = dict(name="botcheck2", email="check@example.com", password="Test12345!")
+    for route in [
+        "auth/login",
+        "auth/register",
+        "access/forgot",
+        "access/email",
+        "access/reset",
+    ]:
+        assert (
+            c.post("/api/" + route, json={**data, "code": "12345678"}).status_code
+            == 400
+        )
+    send = Mock()
+    monkeypatch.setattr(httpx, "post", send)
+    claims = dict(
+        success=True, hostname=urlsplit(auth.ORIGIN).hostname, action="register"
+    )
+
+    def check(**overrides):
+        send.return_value.raise_for_status.return_value.json.return_value = {
+            **claims,
+            **overrides,
+        }
+        return c.post("/api/auth/register", json={**data, "turnstile": "proof"})
+
+    assert check(hostname="wrong.example.com").status_code == 400
+    assert check(action="login").status_code == 400
+    assert check(success=False).status_code == 400
+    assert check().json()["pending"]
+    assert send.call_args.kwargs["data"] == dict(
+        secret="private-credential", response="proof"
+    )
+    send.side_effect = httpx.TimeoutException("timeout")
+    assert check().status_code == 503
+    monkeypatch.setattr(protection, "SECRET", "")
+    assert check().status_code == 503
+
+
+def test_distributed_limit(monkeypatch):
+    from api import main, protection, maintenance
+    from api.models import RequestBucket
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(
+            pool.map(
+                lambda i: protection.increment("test-address", "write", 99), range(12)
+            )
+        )
+    assert sorted(results) == list(range(1, 13))
+    assert protection.increment("test-address", "auth", 99) == 1
+    assert protection.increment("test-address", "write", 100) == 1
+    maintenance.clean()
+    with Session() as db:
+        assert not db.query(RequestBucket).filter(RequestBucket.expires <= 6060).count()
+    monkeypatch.setattr(main, "PROD", True)
+    monkeypatch.setattr(main, "now", lambda: 120000)
+    c = TestClient(app, headers={"Origin": main.ORIGIN})
+    for i in range(16):
+        limits.clear()
+        r = c.post("/api/auth/login", json={})
+        assert r.status_code == (422 if i < 15 else 429)
+    assert c.post("/api/logout").is_success
+
+
+def test_backup_targets(tmp_path):
+    from scripts.pg_backup import connection, restore, backup
+
+    uri = "postgresql://club:ci@example.neon.tech/club?sslmode=require"
+    assert connection(uri)["dbname"] == "club"
+    for bad in [
+        uri.replace("require", "disable"),
+        uri.replace("example.", "example-pooler."),
+        uri + "&hostaddr=127.0.0.1",
+    ]:
+        with pytest.raises(ValueError):
+            connection(bad)
+    path = tmp_path / "test.gpg"
+    path.write_bytes(b"before")
+    with pytest.raises(FileExistsError):
+        backup(path, {})
+    assert path.read_bytes() == b"before"
+    with pytest.raises(ValueError):
+        restore(path, {"PGDATABASE": "production"})

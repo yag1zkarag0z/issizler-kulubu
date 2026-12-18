@@ -1,6 +1,7 @@
 """One-time email challenges. Local previews never enter an HTTP response."""
 
 import hashlib
+import httpx
 import os
 import secrets
 import smtplib
@@ -15,8 +16,14 @@ from .models import DATA, PROD, Challenge, MailBudget, now
 
 HOST = os.getenv("SMTP_HOST", "")
 SENDER = os.getenv("SMTP_FROM", "")
-LOCAL = not HOST and not PROD
-DAILY_LIMIT = int(os.getenv("SMTP_DAILY_LIMIT", "200"))
+RESEND_KEY = os.getenv("RESEND_API_KEY", "").strip()
+PREVIEW = os.getenv("VERCEL_ENV") == "preview"
+LOCAL = not HOST and not RESEND_KEY and not PROD
+DAILY_LIMIT = int(os.getenv("SMTP_DAILY_LIMIT", "80"))
+
+
+def configured():
+    return not PREVIEW and bool(LOCAL or (SENDER and (HOST or RESEND_KEY)))
 
 
 def mailbox(email, purpose):
@@ -30,7 +37,7 @@ def deliver(email, purpose, code):
         path.parent.mkdir(exist_ok=True, mode=0o700)
         path.write_text(code, encoding="utf8")
         return
-    if not HOST or not SENDER:
+    if not configured():
         raise HTTPException(503, "E-posta servisi yapılandırılmamış.")
     title = "Şifre sıfırlama" if purpose == "reset" else "E-posta doğrulama"
     msg = EmailMessage()
@@ -40,6 +47,19 @@ def deliver(email, purpose, code):
     msg.set_content(
         f"{title} kodun {code}. Kod 10 dakika geçerli. Kodu kimseyle paylaşma. Bu isteği sen yapmadıysan mesajı yok say."
     )
+    if RESEND_KEY:
+        httpx.post(
+            "https://api.resend.com/emails",
+            headers={"Authorization": "Bearer " + RESEND_KEY},
+            json={
+                "from": SENDER,
+                "to": [email],
+                "subject": str(msg["Subject"]),
+                "text": msg.get_content(),
+            },
+            timeout=8,
+        ).raise_for_status()
+        return
     port = int(os.getenv("SMTP_PORT", "587"))
     ctx = ssl.create_default_context()
     with (
@@ -60,7 +80,9 @@ def key(email, purpose, code):
     ).hex()
 
 
-def reserve_mail(db, clock):
+def reserve_mail(db, clock, priority=False):
+    # Leave the last eighth for password recovery and login challenges.
+    ceiling = DAILY_LIMIT if priority else DAILY_LIMIT - DAILY_LIMIT // 8
     day = (clock + 10800) // 86400
     db.query(MailBudget).filter(MailBudget.day < day).delete()
     if not db.get(MailBudget, day):
@@ -72,13 +94,15 @@ def reserve_mail(db, clock):
             pass
     if (
         not db.query(MailBudget)
-        .filter(MailBudget.day == day, MailBudget.attempts < DAILY_LIMIT)
+        .filter(MailBudget.day == day, MailBudget.attempts < ceiling)
         .update({MailBudget.attempts: MailBudget.attempts + 1})
     ):
         raise HTTPException(429, "Günlük e-posta sınırına ulaşıldı. Yarın tekrar dene.")
 
 
-def issue(db, email, purpose):
+def issue(db, email, purpose, *, priority=False):
+    if not configured():
+        raise HTTPException(503, "E-posta gönderimi henüz etkin değil.")
     clock = now()
     q = db.query(Challenge).filter_by(email=email, purpose=purpose)
     db.query(Challenge).filter(Challenge.created <= clock - 600).delete()
@@ -96,7 +120,7 @@ def issue(db, email, purpose):
             ):
                 path.unlink(missing_ok=True)
     else:
-        reserve_mail(db, clock)
+        reserve_mail(db, clock, priority)
     q.delete()
     code = f"{secrets.randbelow(100000000):08d}"
     hashed = key(email, purpose, code)
@@ -108,12 +132,12 @@ def issue(db, email, purpose):
         return
     try:
         deliver(email, purpose, code)
-    except (OSError, ValueError, smtplib.SMTPException, HTTPException) as exc:
+    except (OSError, ValueError, smtplib.SMTPException, HTTPException, httpx.HTTPError):
         q.filter_by(key=hashed).delete()
         db.commit()
         raise HTTPException(
             503, "Kod gönderilemedi. E-posta ayarlarını kontrol et."
-        ) from exc
+        ) from None
 
 
 def consume(db, email, purpose, code):

@@ -21,6 +21,27 @@ assert.match(await (await get("/sitemap.xml")).text(), /<urlset/);
 await get("/internal/preview/1", 404);
 await get("/api/internal/preview/1", 404);
 
+const home = await (await get("/api/home")).json();
+if (!["localhost", "127.0.0.1"].includes(base.hostname))
+  assert.equal(home.demo, false);
+assert.equal(home.me, null);
+assert.equal(typeof home.emailAvailable, "boolean");
+assert.equal(typeof home.turnstileKey, "string");
+const checks = {
+  "E-posta ayarı": home.emailAvailable,
+  Google: home.google,
+  "Turnstile site anahtarı": !!home.turnstileKey,
+  "İletişim ve aydınlatma": !!(
+    home.operator?.trim() &&
+    home.contact?.includes("@") &&
+    home.privacyDetails?.trim()
+  ),
+};
+console.table(checks);
+if (process.argv.includes("--launch")) {
+  for (const [name, ok] of Object.entries(checks))
+    assert.ok(ok, name + " eksik");
+}
 const { posts } = await (await get("/api/posts")).json();
 const post = posts.find((p) => p.user && !p.parent && !p.deleted);
 const id = post?.id ?? 0;

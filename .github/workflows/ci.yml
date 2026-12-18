@@ -25,6 +25,23 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql://club:ci_only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/club_test
         run: python -m pytest -q tests --tb=short
+      - name: Rehearse encrypted backup and restore on disposable PostgreSQL
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGHOST: 127.0.0.1
+          PGUSER: club
+          PGPASSWORD: ci_only
+          PGDATABASE: club_test
+        run: |
+          docker exec "$PG_CONTAINER" createdb -U club club_restore_ci
+          mkdir -p "$RUNNER_TEMP/pgtools"
+          for tool in pg_dump pg_restore; do
+            printf '#!/bin/sh\nexec docker exec -i "$PG_CONTAINER" %s -U club "$@"\n' "$tool" > "$RUNNER_TEMP/pgtools/$tool"
+            chmod +x "$RUNNER_TEMP/pgtools/$tool"
+          done
+          export PATH="$RUNNER_TEMP/pgtools:$PATH"
+          python -m scripts.pg_drill
   test:
     runs-on: ubuntu-latest
     steps:

@@ -673,8 +673,8 @@ export default function FeedPage() {
     setDrawer(false);
     modal(p);
     const path = p?.type === "thread" ? "/?gonderi=" + p.id : "/";
-    if (location.search || p?.type === "thread")
-      history.replaceState(null, "", path);
+    if (location.search || p?.type === "thread" || p?.type === "about")
+      history.replaceState(null, "", p?.type === "about" ? "/?kurallar" : path);
   }
   function go(f: Partial<Feed> = {}) {
     open(null);
@@ -685,6 +685,8 @@ export default function FeedPage() {
   useEffect(() => {
     const id = Number(new URLSearchParams(location.search).get("gonderi"));
     if (id) modal({ type: "thread", id });
+    else if (new URLSearchParams(location.search).has("kurallar"))
+      modal({ type: "about" });
     const loginError = new URLSearchParams(location.search).get("login");
     if (loginError) {
       toast(
@@ -702,6 +704,8 @@ export default function FeedPage() {
   }, []);
   useEffect(() => {
     let active = true;
+    const localDay = () => Math.floor((Date.now() / 1000 + 10800) / 86400);
+    let signedIn = false;
     let loadedDay: number | undefined;
     const load = () =>
       api<Home>(
@@ -713,7 +717,8 @@ export default function FeedPage() {
       )
         .then((h) => {
           if (active) {
-            loadedDay = h.poll.day;
+            signedIn = !!h.me;
+            loadedDay = signedIn ? h.poll.day : localDay();
             if (h.me) claimGuestDrafts(h.me);
             setHome(h);
           }
@@ -723,14 +728,20 @@ export default function FeedPage() {
         });
     load();
     const pulse = async () => {
-      if (document.hidden || !active) return;
+      if (document.hidden || !active || loadedDay === undefined) return;
+      if (!signedIn && loadedDay !== localDay()) return refresh();
       try {
         const info = await api<{
           uid: number | null;
           alerts: number;
           day: number;
         }>("pulse");
-        if (active && loadedDay !== undefined && loadedDay !== info.day) {
+        if (
+          active &&
+          signedIn &&
+          loadedDay !== undefined &&
+          loadedDay !== info.day
+        ) {
           refresh();
           return;
         }
@@ -744,11 +755,28 @@ export default function FeedPage() {
           });
       } catch {}
     };
-    const id = setInterval(pulse, 60000);
+    const idleAfter = 5 * 60000;
+    let lastActivity = Date.now();
+    const resume = () => {
+      if (document.hidden) return;
+      const idle = Date.now() - lastActivity >= idleAfter;
+      lastActivity = Date.now();
+      if (idle && signedIn) void pulse();
+    };
+    const id = setInterval(() => {
+      if (document.hidden || loadedDay === undefined) return;
+      if (!signedIn) {
+        if (loadedDay !== localDay()) refresh();
+      } else if (Date.now() - lastActivity < idleAfter) void pulse();
+    }, 60000);
+    const events = ["pointerdown", "keydown", "scroll"];
+    for (const event of events)
+      window.addEventListener(event, resume, { passive: true });
     document.addEventListener("visibilitychange", pulse);
     return () => {
       active = false;
       clearInterval(id);
+      for (const event of events) window.removeEventListener(event, resume);
       document.removeEventListener("visibilitychange", pulse);
     };
   }, [revision]);

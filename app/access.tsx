@@ -1,3 +1,4 @@
+import { useBotCheck } from "./bot-check";
 import { SettingsLinks } from "./member";
 import { useState } from "react";
 import { KeyRound, ShieldCheck, BellOff, UserRoundX } from "lucide-react";
@@ -39,6 +40,7 @@ export function Account({ mode }: { mode: string }) {
   const [resending, busy] = useState(false);
   const register = mode === "register",
     forgot = mode === "forgot";
+  const check = useBotCheck(mode);
   const url = forgot ? "access/forgot" : "auth/" + mode;
   function done() {
     refresh();
@@ -54,13 +56,18 @@ export function Account({ mode }: { mode: string }) {
             if (forgot) {
               await api("access/reset", "POST", {
                 email: pending.data.email,
+                ...check.proof(),
                 ...d,
               });
               refresh();
               open({ type: "login" });
               toast("Şifren değişti. Yeni şifrenle giriş yap.");
             } else {
-              await api(url, "POST", { ...pending.data, ...d });
+              await api(url, "POST", {
+                ...pending.data,
+                ...d,
+                ...check.proof(),
+              });
               done();
             }
           }}
@@ -93,6 +100,7 @@ export function Account({ mode }: { mode: string }) {
             <small>Kod 10 dakika geçerli.</small>
           </label>
           {forgot && <Password />}
+          {check.widget}
         </Form>
         <div className="clubActions">
           <button
@@ -101,7 +109,7 @@ export function Account({ mode }: { mode: string }) {
             onClick={async () => {
               busy(true);
               try {
-                await api(url, "POST", pending.data);
+                await api(url, "POST", { ...pending.data, ...check.proof() });
                 toast("Son bir dakikada gelen kodu kullanabilirsin.");
               } catch (e) {
                 toast((e as Error).message);
@@ -140,12 +148,21 @@ export function Account({ mode }: { mode: string }) {
         <Form
           button={register ? "Üye Ol" : forgot ? "Kod gönder" : "Giriş Yap"}
           submit={async (data) => {
-            const result = await api<Challenge>(url, "POST", data);
+            const result = await api<Challenge>(url, "POST", {
+              ...data,
+              ...check.proof(),
+            });
             if (result.pending) setPending({ data, local: result.local });
             else done();
           }}
         >
           <Trap />
+          {home.emailAvailable === false && (register || forgot) && (
+            <p role="status">
+              E-posta gönderimi henüz açık değil. Kod gerektiren işlemler şu
+              anda kullanılamıyor.
+            </p>
+          )}
           {register && (
             <label>
               Takma ad
@@ -193,6 +210,7 @@ export function Account({ mode }: { mode: string }) {
               Şifremi unuttum
             </button>
           )}
+          {check.widget}
         </Form>
       )}
       <button

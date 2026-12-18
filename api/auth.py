@@ -12,7 +12,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.exc import IntegrityError
 
-from . import mail, maintenance
+from . import mail, maintenance, protection
 from .models import Preference, SessionInfo
 from .models import (
     Verified,
@@ -72,7 +72,10 @@ def suspended(db, u):
 
 
 def current(request: Request, db=DB):
-    session = db.get(Login, digest(request.cookies.get("ik_session", "")))
+    cookie = request.cookies.get("ik_session")
+    if not cookie:
+        return None
+    session = db.get(Login, digest(cookie))
     if session and session.expires > now():
         u = db.get(User, session.user)
         if u and not u.banned and not suspended(db, u):
@@ -140,6 +143,7 @@ def valid_name(name):
 
 
 class Credentials(BaseModel):
+    turnstile: str = Field(default="", max_length=2048)
     code: str = Field(default="", max_length=8)
     website: str = ""
     name: str = ""
@@ -151,8 +155,11 @@ class Credentials(BaseModel):
 def auth(mode: str, data: Credentials, response: Response, request: Request, db=DB):
     if COGNITO:
         raise HTTPException(400, "Cognito girişini kullan.")
+    if mode not in ("register", "login"):
+        raise HTTPException(404)
     if data.website:
         raise HTTPException(422, "Kayıt isteği geçersiz.")
+    protection.verify(data.turnstile, mode, ORIGIN)
     email = data.email.lower()
     user = db.query(User).filter_by(email=email).first()
     if mode == "register":
@@ -183,7 +190,7 @@ def auth(mode: str, data: Credentials, response: Response, request: Request, db=
             raise HTTPException(401, "E-posta veya şifre hatalı.")
         if not db.get(Verified, user.id) or (user.mod and PROD):
             if not data.code:
-                mail.issue(db, email, "verify")
+                mail.issue(db, email, "verify", priority=True)
                 return {"pending": True, "local": mail.LOCAL}
             mail.consume(db, email, "verify", data.code)
             if not db.get(Verified, user.id):
@@ -194,6 +201,7 @@ def auth(mode: str, data: Credentials, response: Response, request: Request, db=
 
 
 class Address(BaseModel):
+    turnstile: str = Field(default="", max_length=2048)
     email: EmailStr
     website: str = ""
 
@@ -212,12 +220,13 @@ class ChangePassword(BaseModel):
 def forgot(data: Address, db=DB):
     if COGNITO or data.website:
         raise HTTPException(400, "Geçersiz istek.")
-    if PROD and not (mail.HOST and mail.SENDER):
+    protection.verify(data.turnstile, "forgot", ORIGIN)
+    if not mail.configured():
         raise HTTPException(503, "E-posta servisi yapılandırılmamış.")
     email = data.email.lower()
     user = db.query(User).filter_by(email=email).first()
     if user and user.password:
-        mail.issue(db, email, "reset")
+        mail.issue(db, email, "reset", priority=True)
     return {"pending": True, "local": mail.LOCAL}
 
 
@@ -232,6 +241,7 @@ def reset(data: Reset, db=DB):
     if COGNITO or data.website:
         raise HTTPException(400, "Geçersiz istek.")
     email = data.email.lower()
+    protection.verify(data.turnstile, "forgot", ORIGIN)
     mail.consume(db, email, "reset", data.code)
     user = db.query(User).filter_by(email=email).first()
     if not user or not user.password:

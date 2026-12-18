@@ -51,6 +51,18 @@ def prompt(kind, d):
     return dict(period=period, text=questions[index % len(questions)])
 
 
+def visible_careers(query):
+    return (
+        query.select_from(Career)
+        .join(User, User.id == Career.user)
+        .outerjoin(Preference, Preference.user == Career.user)
+        .filter(
+            User.banned.is_(False),
+            or_(Preference.user.is_(None), Preference.career.is_(True)),
+        )
+    )
+
+
 def summary(db, d):
     today = date(1970, 1, 1) + timedelta(days=d)
     monday = today - timedelta(days=today.weekday())
@@ -67,21 +79,13 @@ def summary(db, d):
     found = (Career.working_on_entry.is_(False)) & Career.found.between(
         monday.isoformat(), today.isoformat()
     )
-    count, avg, jobs = (
+    count, avg, jobs = visible_careers(
         db.query(
             func.count().filter(searching),
             func.avg(days).filter(searching),
             func.count().filter(found),
         )
-        .select_from(Career)
-        .join(User, User.id == Career.user)
-        .outerjoin(Preference, Preference.user == Career.user)
-        .filter(
-            User.banned.is_(False),
-            or_(Preference.user.is_(None), Preference.career.is_(True)),
-        )
-        .one()
-    )
+    ).one()
     # Prefer yesterday's first mail. Never expose its author.
     mail = (
         db.query(Post.id, Post.body)

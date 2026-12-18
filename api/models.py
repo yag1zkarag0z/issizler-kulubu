@@ -248,6 +248,13 @@ class ModEvent(Record, Base):
     reason = Column(String(250))
 
 
+class RequestBucket(Base):
+    __tablename__ = "request_buckets"
+    key = Column(String(64), primary_key=True)
+    expires = Column(Integer, index=True, nullable=False)
+    attempts = Column(Integer, nullable=False)
+
+
 class MailBudget(Base):
     __tablename__ = "mail_budget"
     day = Column(Integer, primary_key=True)

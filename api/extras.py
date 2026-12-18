@@ -6,6 +6,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
 
 from .community import excluded, today
+from .daily import visible_careers
 from .models import Preference, Board, Career, Post, PostDetail, now
 from sqlalchemy import func, select
 from datetime import timedelta
@@ -50,7 +51,7 @@ def insights(db=DB, u=OPTIONAL):
     ]
     visible = select(Preference.user).where(Preference.details == False)
     week = now() - 7 * 86400
-    found = db.query(Career).filter(
+    found = visible_careers(db.query(Career)).filter(
         Career.found != None, Career.working_on_entry == False
     )
     mine = db.get(Preference, u.id) if u else None
@@ -98,7 +99,8 @@ def insights(db=DB, u=OPTIONAL):
         cities={
             city: n
             for city, n in db.query(Preference.city, func.count())
-            .filter(Preference.city != "")
+            .join(User, User.id == Preference.user)
+            .filter(Preference.city != "", User.banned.is_(False))
             .group_by(Preference.city)
             .having(func.count() >= 5)
         },

@@ -155,6 +155,7 @@ def revoke(sid: str, request: Request, db=DB, u=ME):
 
 
 class EmailUpdate(BaseModel):
+    turnstile: str = Field(default="", max_length=2048)
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
     code: str = Field(default="", max_length=8)
@@ -162,6 +163,9 @@ class EmailUpdate(BaseModel):
 
 @router.post("/access/email")
 def update_email(data: EmailUpdate, request: Request, response: Response, db=DB, u=ME):
+    from .protection import verify
+
+    verify(data.turnstile, "email", ORIGIN)
     if not u.password or COGNITO:
         raise HTTPException(400, "Giriş sağlayıcını kullan.")
     try:

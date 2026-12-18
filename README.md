@@ -2,6 +2,8 @@
 
 İşsizlik Günlüğü'nde metin, emoji ve etiket paylaşılabilir. Anonim paylaşım, yanıtlar, oylar, gündem, takip, şikâyet ve hazır profil simgeleri kullanılabilir. Gönderilere en fazla 60 karakterlik 2–4 seçenekten oluşan anket eklenebilir. Her üye bir kez oy verebilir. Yeniden paylaşma, sabitleme, görüntülenme sayacı ve dosya yükleme yoktur.
 
+[Yayın için manuel adımlar](docs/manuel-kurulum.md) · Alan adı, giriş, yönetici, gizlilik, yedek ve canlı kontroller.
+
 ## Bugün kulüpte
 
 Akışta **Günün Tartışması** ile sohbete, **Tümü** düğmesiyle günlük seçkiye ulaşılır. Soru Türkiye saatiyle gece yarısı, mülakat sorusu pazartesileri değişir. Eski yanıtlar gönderi olarak kalır. İtiraflarda ve ret maillerinde kullanıcı adı gizlenir. Günün ret maili önceki günün ilk uygun paylaşımıdır. O gün paylaşım yoksa bugünkü ilk uygun mail kullanılır. İş Buldum Duvarı başarı hikâyelerini bir araya getirir.
@@ -51,13 +53,13 @@ GitHub içe aktarımında kök dizini `./`, uygulama türünü **Services** seç
 
 Kayıt için e-posta doğrulaması gerekir. Doğrulanmamış eski yerel hesaplarda ilk girişte kod sorulur. Kod 10 dakika geçerlidir. Beş başarısız denemede geçersizleşir. Yeniden kod isteme aralığı 60 saniyedir. Şifre sıfırlama bütün oturumları, şifre değişikliği diğer oturumları sonlandırır.
 
-SMTP ayarı olmayan yerel geliştirmede kodlar `data/mailbox` içindeki `verify-…txt` veya `reset-…txt` dosyalarına gider. Dosya adında e-posta adresinin SHA-256 özeti bulunur. Doğru kod kullanıldığında dosya silinir. Bu klasörü web sunucusunda yayınlamayın.
+E-posta sağlayıcısı ayarlanmayan yerel geliştirmede kodlar `data/mailbox` içindeki `verify-…txt` veya `reset-…txt` dosyalarına gider. Dosya adında e-posta adresinin SHA-256 özeti bulunur. Doğru kod kullanıldığında dosya silinir. Bu klasörü web sunucusunda yayınlamayın.
 
-Gerçek e-posta için `.env` içinde `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_USER` ve `SMTP_PASSWORD` alanlarını doldurun. Port 465 doğrudan TLS, diğer portlar STARTTLS kullanır. Canlı modda SMTP olmadan e-posta işlemleri durur. `SMTP_DAILY_LIMIT` varsayılan olarak İstanbul saatiyle günde 200 SMTP denemesidir. Başarısız gönderimler bu sayıya dahildir. Kodlar API yanıtlarına eklenmez.
+Resend HTTPS için yalnızca `RESEND_API_KEY` ve `SMTP_FROM` girin. Resend anahtarı varsa önceliklidir. SMTP için `.env` içinde `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_USER` ve `SMTP_PASSWORD` alanlarını doldurun. Port 465 doğrudan TLS, diğer portlar STARTTLS kullanır. Canlı modda sağlayıcı olmadan e-posta işlemleri durur. `SMTP_DAILY_LIMIT` varsayılan olarak İstanbul saatiyle günde 80 gönderim denemesidir. Son 10 hak giriş ve şifre kurtarmaya ayrılır. Vercel Preview ortamında e-posta gönderilmez. Başarısız gönderimler bu sayıya dahildir. Kodlar API yanıtlarına eklenmez.
 
 Engelleme karşılıklı takibi kaldırır, oturum açan iki hesabın profillerini ve isimli paylaşımlarını birbirinden gizler. Anonim yazılar, sahibini filtre yoluyla belli etmemek için istisnadır. Sessize alma tek taraflıdır. Filtreler hesap menüsündeki **Güvenlik ve gizlilik** ekranından kaldırılır. Gönderiler oturum açmadan okunabilir.
 
-Bot önlemleri gizli form alanları, e-posta doğrulaması, istek ve gönderi sıklığı sınırları, yinelenen metin ve toplu etiket denetiminden oluşur. IP sınırlaması tek sunucu sürecinde tutulur. Ters vekil kullanıyorsanız gerçek istemci IP adresini uygulamaya yalnızca güvenilen vekilden iletin.
+Bot önlemleri gizli form alanları, e-posta doğrulaması, istek ve gönderi sıklığı sınırları, yinelenen metin ve toplu etiket denetiminden oluşur. Üretimde IP başına dakikalık sınırlama veritabanı üzerinden paylaşılır. Giriş, kayıt ve erişim işlemleri için 15, diğer yazma işlemleri için 90 istek sınırı bulunur. Turnstile anahtarları birlikte girildiğinde sunucu ayrıca doğrulama yapar. Ters vekil kullanıyorsanız gerçek istemci IP adresini uygulamaya yalnızca güvenilen vekilden iletin.
 
 ## Yönetim ve kulüp
 
@@ -82,6 +84,6 @@ npm.cmd run check
 Yalnızca ayrılmış geçici bir demo sunucusu açıkken Chrome ile `node scripts/smoke.mjs --write` geçici bir hesapla paylaşım akışını sınar.
 
 
-Kulüp tarayıcı testi için `DATA_DIR=.cache/club-test` ve `DEMO=1` ile hem sunucuyu hem `node scripts/club-smoke.mjs` komutunu aynı test ortamında çalıştırın. `DATABASE_URL` ve SMTP değişkenleri boş olmalıdır. Bu test yerel bir geçici hesap oluşturup ona moderatör rolü verir ve sonunda hesabı siler.
+Kulüp tarayıcı testi için `DATA_DIR=.cache/club-test` ve `DEMO=1` ile hem sunucuyu hem `node scripts/club-smoke.mjs` komutunu aynı test ortamında çalıştırın. `DATABASE_URL` ile e-posta ve Turnstile değişkenleri boş olmalıdır. Bu test yerel bir geçici hesap oluşturup ona moderatör rolü verir ve sonunda hesabı siler.
 
 Çevrimdışı karışık işlem denemesi için `.venv\Scripts\python.exe -m scripts.load_smoke` çalıştırın. Kendi geçici veritabanını oluşturur. Normal geliştirmede tarayıcı yazma testlerini canlı veritabanına karşı çalıştırmayın.

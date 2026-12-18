@@ -10,6 +10,7 @@ assert.equal(
   "Use the isolated test database",
 );
 assert.ok(!process.env.DATABASE_URL);
+assert.ok(["127.0.0.1", "localhost"].includes(new URL(baseURL).hostname));
 const browser = await chromium.launch({ channel: "chrome" });
 const page = await browser.newPage({
   baseURL,
@@ -43,6 +44,36 @@ page.on("response", (r) => {
 page.on("dialog", (d) => d.accept());
 page.setDefaultTimeout(4500);
 try {
+  let pulseRequests = 0;
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname === "/api/pulse") pulseRequests++;
+  });
+  await page.clock.install();
+  await page.goto("/?kurallar");
+  await modal.getByText("Veri işleme ve hizmet sağlayıcılar").waitFor();
+  await page.locator("article").first().waitFor();
+  await page.clock.fastForward(61000);
+  assert.equal(pulseRequests, 0);
+  await click("Kapat");
+  // The widget stays in the isolated browser. Server verification is tested separately.
+  const proofs = [];
+  await page.route("https://challenges.cloudflare.com/turnstile/**", (route) =>
+    route.fulfill({
+      contentType: "application/javascript",
+      body: "let count=0; window.turnstile={render(el,o){el.textContent='Kontrol hazır';o.callback(o.action+'-'+(++count));return String(count)},remove(){}}",
+    }),
+  );
+  await page.route("**/api/home**", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), turnstileKey: "test" },
+    });
+  });
+  await page.route("**/api/auth/register", async (route) => {
+    proofs.push(route.request().postDataJSON().turnstile);
+    await route.continue();
+  });
   await page.goto("/");
   await page.locator("article").first().waitFor();
   assert.equal((await (await page.request.get("/api/home")).json()).demo, true);
@@ -50,11 +81,20 @@ try {
   await fill("email", email);
   await fill("name", name);
   await fill("password", "Test98765!");
+  await modal.getByText("Kontrol hazır").waitFor();
   await click("Üye Ol", modal);
   await modal.locator("[name=code]").waitFor();
+  await click("Tekrar kod iste");
+  await page
+    .getByText("Son bir dakikada gelen kodu kullanabilirsin.")
+    .waitFor();
+  await modal.getByText("Kontrol hazır").waitFor();
   await fill("code", code("verify"));
   await click("Doğrula ve giriş yap");
   await page.getByText("Kaç aydır işsizsin?").waitFor();
+  assert.equal(proofs.length, 3);
+  assert.equal(new Set(proofs).size, 3);
+  assert.ok(proofs.every((value) => value?.startsWith("register-")));
   await click("6 ay");
   await page.setViewportSize({ width: 390, height: 844 });
   await shot("welcome");

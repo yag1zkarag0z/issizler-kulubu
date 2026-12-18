@@ -898,7 +898,7 @@ export function Overlays({ p, children }: { p: Popup; children: ReactNode }) {
     case "login":
     case "register":
     case "forgot":
-      return <Account mode={p.type} />;
+      return <Account key={p.type} mode={p.type} />;
     case "settings":
       return <PreferencesForm />;
     case "email":
@@ -1180,6 +1180,13 @@ export function Overlays({ p, children }: { p: Popup; children: ReactNode }) {
               ilanlarına izin vermiyoruz. Şüpheli paylaşımları üç nokta
               menüsünden bildir.
             </p>
+            <p>
+              Yalnızca paylaşma hakkın olan içerikleri yayımla. Ret
+              e-postalarından kişilerin adlarını, iletişim bilgilerini ve özel
+              bağlantıları çıkar. Şirketlerle ilgili kendi deneyimini anlat.
+              Kural ihlalinde içerik kaldırılabilir veya hesabın askıya
+              alınabilir.
+            </p>
             <h3>Hesap ve görünürlük</h3>
             <p>
               Takma adını ve paylaşımlarını herkes okuyabilir. Anonim
@@ -1209,7 +1216,37 @@ export function Overlays({ p, children }: { p: Popup; children: ReactNode }) {
               taslakların bu sekmede tutulur. Sayfayı yenilediğinde geri gelir,
               paylaşınca veya bu sekmeden çıkış yapınca silinir.
             </p>
+            <h3>Veri işleme ve hizmet sağlayıcılar</h3>
+            <p>
+              Bilgileri formlardan, isteğe bağlı giriş sağlayıcından ve tarayıcı
+              isteklerinden elektronik olarak alırız. Kötüye kullanımı
+              sınırlamak için bağlantı adresinden kısa süreli bir sayaç anahtarı
+              üretiriz. Doğrulama kodları 10 dakika geçerlidir.
+            </p>
+            {home.turnstileKey && (
+              <p>
+                Güvenlik kontrolünde tarayıcın Cloudflare Turnstile hizmetine
+                bağlanır.
+              </p>
+            )}
+            {home.privacyDetails && (
+              <p className="whitespace-pre-line">{home.privacyDetails}</p>
+            )}
+            {(!home.privacyDetails || !home.contact || !home.operator) && (
+              <small>
+                Taslak · Veri sorumlusu, iletişim veya veri işleme açıklamaları
+                henüz tamamlanmadı.
+              </small>
+            )}
             <h3>Silme ve itiraz</h3>
+            <p>
+              KVKK kapsamında verilerinin işlenip işlenmediğini, amacını ve
+              kimlere aktarıldığını öğrenmeyi, yanlış bilgilerin düzeltilmesini,
+              şartları oluştuğunda silme veya yok etmeyi ve bu işlemlerin
+              alıcılara bildirilmesini isteyebilirsin. Yalnızca otomatik
+              analizle aleyhine oluşan sonuca itiraz edebilir, hukuka aykırı
+              işlemden doğan zararın giderilmesini talep edebilirsin.
+            </p>
             <p>
               Hesap ayarlarından verilerini indirebilirsin. Profilini
               düzenleyerek hesabını sildiğinde içeriklerin ve bağlı kayıtların
@@ -1217,20 +1254,17 @@ export function Overlays({ p, children }: { p: Popup; children: ReactNode }) {
               sonra temizlenir. Günlük yerel yedekleme açıksa son{" "}
               {home.backupDays || 7} yedek tutulur.
             </p>
-            {home.operator && home.contact ? (
+            {home.operator && <p>Veri sorumlusu · {home.operator}</p>}
+            {home.contact && (
               <p>
-                İşletmeci {home.operator}. Veri talepleri, şirket itirazları ve
-                moderasyon kararlarının incelenmesi için{" "}
+                Veri talepleri, şirket itirazları ve moderasyon kararlarının
+                incelenmesi için{" "}
                 <a className="accent" href={"mailto:" + home.contact}>
                   {home.contact}
                 </a>{" "}
                 adresine yaz. İlgili bağlantıyı ve takma adını ekle. Şifre veya
                 giriş kodu gönderme.
               </p>
-            ) : (
-              <small>
-                Taslak · İşletmeci ve iletişim bilgileri henüz eklenmedi.
-              </small>
             )}
             <small>
               Avatarlar ·{" "}
