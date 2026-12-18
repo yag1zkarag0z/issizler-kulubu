@@ -4,9 +4,11 @@ import os
 import secrets
 import tempfile
 from pathlib import Path
+
 import psycopg
 from psycopg import sql
-from .pg_backup import backup, restore, EXCLUDE
+
+from .pg_backup import EXCLUDE, backup, restore
 
 
 def counts(database):

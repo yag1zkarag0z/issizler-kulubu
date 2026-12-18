@@ -1,12 +1,12 @@
 """Encrypted offline PostgreSQL backup and isolated recovery rehearsal."""
 
 import argparse
-from getpass import getpass
 import os
 import re
-from pathlib import Path
 import subprocess
 import sys
+from getpass import getpass
+from pathlib import Path
 
 import psycopg
 from psycopg.conninfo import conninfo_to_dict
@@ -89,6 +89,8 @@ def restore(path, env, gpg_flags=()):
         [
             "pg_restore",
             "--no-password",
+            # A new database already has a public schema. Restore its contents only.
+            "--schema=public",
             "--no-owner",
             "--no-acl",
             "--single-transaction",

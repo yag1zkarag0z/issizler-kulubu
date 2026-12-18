@@ -1,14 +1,15 @@
 """Grant/revoke moderator privileges from a trusted operator terminal."""
 
 import argparse
-from getpass import getpass
 import os
+from getpass import getpass
+
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 
 
 def set_role(db, name, grant, email=None):
-    from .models import User, Login, Verified, LinkGoogle, Challenge, PROD, POSTGRES
+    from .models import POSTGRES, PROD, Challenge, LinkGoogle, Login, User, Verified
 
     user = db.query(User).filter_by(name=name).with_for_update().one_or_none()
     if (
@@ -55,7 +56,7 @@ def main():
                 "Neon panelinden TLS etkin standart PostgreSQL adresini al."
             )
         os.environ.update(DATABASE_URL=raw, ENVIRONMENT="production")
-    from .models import Session, DB, PROD, POSTGRES
+    from .models import DB, POSTGRES, PROD, Session
 
     name = args.username.strip().lower()
     email = None
