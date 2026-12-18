@@ -46,8 +46,8 @@ from .models import (
 from .community import today, excluded, blocked
 
 router = APIRouter()
-GID = os.getenv("GOOGLE_CLIENT_ID", "")
-GSECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
+GID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+GSECRET = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
 GOOGLE = bool(GID and GSECRET and not COGNITO)
 CALLBACK = ORIGIN + "/api/google/callback"
 

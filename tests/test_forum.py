@@ -9,6 +9,8 @@ os.environ.update(
     ENVIRONMENT="test",
     DATA_DIR=temp.name,
     COGNITO_DOMAIN="",
+    GOOGLE_CLIENT_ID="\n123-test.apps.googleusercontent.com \r\n",
+    GOOGLE_CLIENT_SECRET=" test-secret\n",
     SMTP_HOST="",
     RESEND_API_KEY="",
     TURNSTILE_SITE_KEY="",
@@ -605,14 +607,14 @@ def test_already_working_does_not_inflate_jobs():
 def test_google_mock_and_conflict(monkeypatch):
     import jwt
     import httpx
-    from api import membership
     from types import SimpleNamespace
     from urllib.parse import parse_qs, urlsplit
 
-    monkeypatch.setattr(membership, "GOOGLE", True)
     requester = TestClient(app, follow_redirects=False)
     initial = requester.get("/api/google")
     params = parse_qs(urlsplit(initial.headers["location"]).query)
+    assert params["client_id"] == ["123-test.apps.googleusercontent.com"]
+    assert "client_secret" not in params
     assert params["code_challenge_method"] == ["S256"]
     claims = dict(
         sub="google-test-1",
@@ -622,6 +624,8 @@ def test_google_mock_and_conflict(monkeypatch):
     )
 
     def token(*args, **kwargs):
+        assert kwargs["data"]["client_id"] == params["client_id"][0]
+        assert kwargs["data"]["client_secret"] == "test-secret"
         return httpx.Response(
             200, json={"id_token": "test"}, request=httpx.Request("POST", args[0])
         )
