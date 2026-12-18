@@ -3,6 +3,7 @@ import "./style.css";
 import "./timeline.css";
 import "./club.css";
 import "./member.css";
+import "./daily.css";
 export const metadata = {
   title: "İşsizler Kulübü",
   description:

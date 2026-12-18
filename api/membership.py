@@ -319,7 +319,7 @@ def export(db=DB, u=ME):
             for k in "name email job sector bio level seeking created".split()
         },
         settings=settings(db, u)["values"].model_dump(),
-        career=rows(Career, "start found working_on_entry graduate interviews"),
+        career=rows(Career, "start found working_on_entry graduate interviews stage"),
         posts=rows(Post, "id title body created anon category parent hidden"),
         reactions=rows(Reaction, "post vote saved"),
         follows=rows(Follow, "target"),

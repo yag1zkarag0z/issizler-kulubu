@@ -1,0 +1,360 @@
+.brand img {
+  width: 46px;
+  height: 46px;
+}
+.left nav .drawerLogin {
+  display: none;
+}
+main .card {
+  padding-block: 14px 8px;
+}
+.card .tools {
+  margin-top: 6px;
+}
+.card .byline .seeking {
+  font-size: 12.5px;
+  min-width: 0;
+  line-height: 20px;
+}
+.byline .seeking .jobFound {
+  display: inline-flex;
+  align-items: center;
+  line-height: 15px;
+}
+.card .author {
+  max-width: 55%;
+  flex-shrink: 0;
+}
+.author .profilePreview {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 7;
+  display: grid;
+  gap: 5px;
+  width: min(255px, 100%);
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 16px;
+  background: var(--paper);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 450;
+  box-shadow: 0 8px 32px #120c3017;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  visibility: hidden;
+  animation: showPreview 0.12s ease 0.32s forwards;
+}
+@keyframes showPreview {
+  from {
+    opacity: 0;
+    visibility: visible;
+  }
+  to {
+    opacity: 1;
+    visibility: visible;
+  }
+}
+.author .profilePreview b {
+  font-size: 16px;
+  color: var(--ink);
+}
+.author .profilePreview small {
+  color: var(--accent);
+  font-size: 13px;
+}
+.author .profilePreview span {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+}
+.composer {
+  box-shadow: none;
+  margin-bottom: 0;
+}
+.anonHint {
+  display: block;
+  padding: 8px 10px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: 10px;
+  margin-bottom: 6px;
+  line-height: 1.45;
+}
+.draftClear {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin: 6px 0 0 auto;
+}
+.draftClear:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.dailyLink,
+.suggestionBar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 11px var(--pad);
+  border-bottom: 1px solid var(--line);
+}
+.dailyLink button,
+.suggestionBar button,
+.clubPulse button,
+.dailyEntry {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  font-size: 13px;
+  color: var(--accent);
+  font-weight: 650;
+  text-align: left;
+}
+.dailyLink button:first-child {
+  min-width: 0;
+  flex: 1;
+}
+.dailyLink svg,
+.dailyList svg {
+  flex: none;
+  color: var(--accent);
+}
+.dailyLink span {
+  display: grid;
+  gap: 1px;
+  font-weight: 480;
+  color: var(--text);
+  font-size: 13px;
+}
+.dailyLink strong {
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+}
+.dailyLink button:last-child {
+  gap: 1px;
+}
+.dailyLink button:hover span,
+.clubPulse button:hover,
+.suggestionBar button:hover,
+.dailyEntry:hover {
+  text-decoration: underline;
+}
+.suggestionBar {
+  padding-block: 7px;
+}
+.suggestionBar span {
+  display: flex;
+  padding-left: 7px;
+}
+.suggestionBar span img {
+  border: 2px solid var(--paper);
+  margin-left: -7px;
+}
+.suggestionBar button:last-child {
+  color: var(--muted);
+  padding: 5px;
+}
+.clubPulse {
+  padding: 18px 20px;
+}
+.clubPulse h2 {
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 750;
+  margin: 0;
+}
+.clubPulse h2 svg {
+  color: var(--accent);
+}
+.clubPulse dl {
+  display: grid;
+  gap: 13px 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 14px 0 8px;
+}
+.clubPulse dl div {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+}
+.clubPulse dt,
+.clubPulse small {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.clubPulse small {
+  display: block;
+}
+.clubPulse dd {
+  font-size: 20px;
+  font-weight: 740;
+  letter-spacing: -0.035em;
+}
+.clubPulse button {
+  border-top: 1px solid var(--line);
+  margin-top: 13px;
+  padding-top: 12px;
+  width: 100%;
+  color: var(--success-text);
+}
+.clubPulse button svg:last-child {
+  margin-left: auto;
+}
+.dailyList {
+  margin-bottom: 16px;
+}
+.dailyList button {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  width: 100%;
+  padding: 15px 0;
+  gap: 13px;
+  color: var(--text);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.dailyList button + button {
+  border-top: 1px solid var(--line);
+}
+.dailyList button:hover strong {
+  color: var(--accent);
+}
+.dailyList svg:last-child {
+  margin-left: auto;
+  width: 16px;
+  color: var(--muted);
+}
+.dailyList strong {
+  display: block;
+  font-size: 15px;
+  color: var(--ink);
+  margin-bottom: 3px;
+}
+.dailyEntry {
+  margin: 16px 0;
+  font-size: 15px;
+}
+.boardIntro h2 {
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.modal .markRead {
+  display: block;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 650;
+  margin: 0 0 12px auto;
+}
+.modal .row.unread {
+  background: var(--accent-soft);
+  padding: 13px;
+  border-radius: 10px;
+  margin: 4px 0;
+  border: 0;
+}
+.unreadDot {
+  display: inline-block;
+  background: var(--accent);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 8px;
+}
+.empty .secondary {
+  display: block;
+  margin: 14px auto 0;
+}
+@media (max-width: 1100px) {
+  .brand img {
+    width: 40px;
+    height: 40px;
+  }
+}
+@media (max-width: 740px) {
+  .brand img {
+    width: 36px;
+    height: 36px;
+  }
+  .top .login {
+    display: none;
+  }
+  .left nav .drawerLogin {
+    display: flex;
+  }
+  main .card {
+    padding-block: 11px 6px;
+  }
+  .card .byline {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .card .byline .seeking {
+    display: block;
+    order: 1;
+    flex-basis: 100%;
+    font-size: 12px;
+    line-height: 17px;
+  }
+  .card .author {
+    max-width: 60%;
+  }
+  .card .byline small {
+    font-size: 10px;
+  }
+  .dailyLink {
+    gap: 6px;
+    padding-block: 10px;
+  }
+  .dailyLink button {
+    font-size: 12px;
+  }
+  .dailyLink span {
+    font-size: 12.5px;
+  }
+  .dailyLink button:first-child {
+    gap: 7px;
+  }
+  .dailyLink button:first-child svg {
+    width: var(--avatar);
+  }
+  .card .tools {
+    margin-top: 3px;
+  }
+  .top .register {
+    display: flex;
+    align-items: center;
+    border-radius: 20px;
+  }
+}
+@media (max-width: 370px) {
+  .brand img {
+    width: 31px;
+    height: 31px;
+  }
+  .top .register {
+    padding-inline: 7px;
+  }
+  .card .author {
+    max-width: 46%;
+  }
+  .dailyLink button:first-child svg {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .author .profilePreview {
+    animation: none;
+    visibility: visible;
+  }
+}

@@ -42,7 +42,9 @@ import {
 } from "./shared";
 import { Card, Overlays, PollEditor } from "./forum";
 import { Trends } from "./trends";
-import { BoardHeader, boards } from "./club";
+import { Pulse, DailyLink, Suggestions, EmptyFeed } from "./daily";
+import { useDraft, clearDrafts, claimGuestDrafts } from "./drafts";
+import { BoardHeader, boards, boardAction } from "./club";
 import { Welcome } from "./member";
 import { Tools } from "./tools";
 
@@ -78,6 +80,15 @@ function Left({
           </button>
         </div>
         <nav>
+          {!home.me && (
+            <button
+              className="drawerLogin"
+              onClick={() => open({ type: "login" })}
+            >
+              <UserRound size={24} />
+              Giriş Yap
+            </button>
+          )}
           {links.map(([name, Icon, key]) => (
             <button
               key={name}
@@ -125,15 +136,12 @@ function Left({
           }
         >
           <Feather size={20} />
-          {feed.board === "review"
-            ? "Şirketi değerlendir"
-            : feed.board
-              ? "Ret maili ekle"
-              : "Gönderi Yaz"}
+          {feed.board ? boardAction[feed.board] : "Gönderi Yaz"}
         </button>
         {home.me && (
           <button
             className="quickCareer"
+            data-found={!!home.me.employed && !home.me.workingOnEntry}
             onClick={() => open({ type: "user", id: home.me!.id })}
           >
             <CalendarDays size={18} />
@@ -159,7 +167,7 @@ function Brand() {
   const { go } = useClub();
   return (
     <button className="brand" onClick={() => go()}>
-      <img src="/icon.svg" width="40" height="40" alt="" />
+      <img src="/icon.png" width="40" height="40" alt="" />
       İşsizler Kulübü
     </button>
   );
@@ -295,6 +303,7 @@ function Header({ feed, showDrawer }: { feed: Feed; showDrawer: () => void }) {
                           "logout",
                           "POST",
                         );
+                        clearDrafts();
                         if (r.redirect) location.assign(r.redirect);
                         else {
                           go();
@@ -329,12 +338,13 @@ function Header({ feed, showDrawer }: { feed: Feed; showDrawer: () => void }) {
   );
 }
 function Right() {
-  const { home, go, refresh, secure, toast } = useClub();
-  const { stats, poll } = home;
+  const { home, refresh, secure, toast } = useClub();
+  const { poll } = home;
   const sum = poll.counts.reduce((a, b) => a + b, 0);
   return (
     <aside className="right">
       <Trends />
+      <Pulse />
       <section className="panel poll">
         <h2>
           <ChartNoAxesColumn />
@@ -374,30 +384,18 @@ function Right() {
         })}
         <small>{sum} oy · Anonim</small>
       </section>
-      <section className="panel summary">
-        <div>
-          {["Üye", "Gönderi", "Çevrimiçi"].map((s, i) => (
-            <div key={s}>
-              <strong>{stats[i]?.toLocaleString("tr-TR")}</strong>
-              <span>
-                {i === 2 && <b className="online" />}
-                {s}
-              </span>
-            </div>
-          ))}
-        </div>
-      </section>
     </aside>
   );
 }
 
 function Composer({ category }: { category: number }) {
   const { home, refresh, go, secure, toast } = useClub();
-  const [draft, setDraft] = useState(""),
-    [anon, hide] = useState(false),
-    [picker, show] = useState(""),
-    [duration, setDuration] = useState(24),
-    [options, setOptions] = useState<string[]>([]),
+  const { value, patch, setOptions, setDuration, discard } = useDraft(
+    "quick:" + category,
+  );
+  const { body: draft, anon, options, duration } = value;
+  const setDraft = (body: string) => patch({ body });
+  const [picker, show] = useState(""),
     [sending, setSending] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const resize = () => {
@@ -441,9 +439,7 @@ function Composer({ category }: { category: number }) {
           anon,
           category: Math.max(0, category),
         });
-        setDraft("");
-        setOptions([]);
-        hide(false);
+        discard();
         show("");
         go({ sort: "new" });
         refresh();
@@ -460,14 +456,18 @@ function Composer({ category }: { category: number }) {
         <Avatar user={home.me} size={46} />
       ) : (
         <div className="guest">
-          {anon ? <VenetianMask /> : <img src="/icon.svg" alt="" />}
+          {anon ? <VenetianMask /> : <img src="/icon.png" alt="" />}
         </div>
       )}
       <div className="writing">
         <textarea
           ref={field}
           value={draft}
-          placeholder="İşsizlik nasıl gidiyor?"
+          placeholder={
+            category === 12
+              ? "İşi nasıl buldun? Hikâyeni paylaş…"
+              : home.club?.placeholder || "İşsizlik nasıl gidiyor?"
+          }
           aria-label="Kısa gönderi"
           rows={1}
           maxLength={8000}
@@ -485,8 +485,9 @@ function Composer({ category }: { category: number }) {
           />
         )}
         {anon && (
-          <small>
-            Takma adın gizlenir. Paylaşımın sistemde hesabına bağlı kalır.
+          <small className="anonHint">
+            Anonim mod açık. Adın ve profilin gizlenir. Hesap bağlantısı
+            moderasyon için saklanır.
           </small>
         )}
         <div className="writeTools">
@@ -522,16 +523,26 @@ function Composer({ category }: { category: number }) {
           <button
             className="incognito"
             aria-pressed={anon}
-            onClick={() => hide(!anon)}
+            onClick={() => patch({ anon: !anon })}
             title="Takma adını gizle"
           >
             <VenetianMask size={19} />
             Anonim
           </button>
-          <button className="primary" onClick={send} disabled={sending}>
+          <button
+            aria-label="Paylaş"
+            className="primary"
+            onClick={send}
+            disabled={sending}
+          >
             Paylaş
           </button>
         </div>
+        {(draft || options.length > 0) && (
+          <button className="draftClear" onClick={discard} disabled={sending}>
+            Taslağı sil
+          </button>
+        )}
         {picker && (
           <div className="picklist">
             {(picker === "emoji"
@@ -539,7 +550,7 @@ function Composer({ category }: { category: number }) {
                   "🫠",
                   "🥹",
                   "😂",
-                  "🧡",
+                  "💜",
                   "🎉",
                   "🤞",
                   "😭",
@@ -691,6 +702,7 @@ export default function Page() {
   }, []);
   useEffect(() => {
     let active = true;
+    let loadedDay: number | undefined;
     const load = () =>
       api<Home>(
         "home?" +
@@ -700,7 +712,11 @@ export default function Page() {
           }),
       )
         .then((h) => {
-          if (active) setHome(h);
+          if (active) {
+            loadedDay = h.poll.day;
+            if (h.me) claimGuestDrafts(h.me);
+            setHome(h);
+          }
         })
         .catch(() => {
           if (active) fail(true);
@@ -709,7 +725,15 @@ export default function Page() {
     const pulse = async () => {
       if (document.hidden || !active) return;
       try {
-        const info = await api<{ uid: number | null; alerts: number }>("pulse");
+        const info = await api<{
+          uid: number | null;
+          alerts: number;
+          day: number;
+        }>("pulse");
+        if (active && loadedDay !== undefined && loadedDay !== info.day) {
+          refresh();
+          return;
+        }
         if (active)
           setHome((h) => {
             if ((h.me?.id ?? null) !== info.uid) {
@@ -787,7 +811,9 @@ export default function Page() {
       : feed.scope === "saved"
         ? "Kaydedilenler"
         : feed.category >= 0
-          ? cats[feed.category][0]
+          ? feed.category === 12
+            ? "İş Buldum Duvarı"
+            : cats[feed.category][0]
           : "Topluluk Akışı";
   return (
     <Context.Provider
@@ -924,8 +950,24 @@ export default function Page() {
               </select>
             </div>
           )}
-          {!feed.board && !feed.q && feed.scope !== "saved" && (
-            <Composer category={feed.category} />
+          {!feed.board && !feed.q && feed.scope !== "saved" && home.club && (
+            <Composer
+              key={[
+                home.me?.id,
+                home.me?.name,
+                home.club ? "loaded" : "loading",
+                feed.category,
+              ].join(":")}
+              category={feed.category}
+            />
+          )}
+          {!feed.q && !feed.scope && !feed.board && feed.category === -1 && (
+            <>
+              <DailyLink />
+              {home.me && !home.welcome && !home.following.length && (
+                <Suggestions key={home.me.id} id={home.me.id} />
+              )}
+            </>
           )}
           {feed.q && members?.length > 0 && (
             <section className="panel mb-4 px-5">
@@ -955,15 +997,7 @@ export default function Page() {
             </div>
           ) : !posts.length ? (
             <div className="panel empty">
-              {busy
-                ? "Akış yükleniyor…"
-                : feed.q
-                  ? "Aramanla eşleşen sonuç bulunamadı."
-                  : feed.board === "review"
-                    ? "Henüz değerlendirme yok. İlk şirket yorumunu sen yaz."
-                    : feed.board
-                      ? "Henüz ret maili paylaşılmadı."
-                      : "Burada henüz gönderi yok."}
+              {busy ? "Akış yükleniyor…" : <EmptyFeed feed={feed} />}
             </div>
           ) : (
             posts.map((p) => <Card key={p.id} p={p} />)
@@ -1017,7 +1051,10 @@ export default function Page() {
         </button>
       </div>
       {popup && (
-        <Overlays key={popup.type + popup.id} p={popup}>
+        <Overlays
+          key={[popup.type, popup.id, home.me?.id, popup.category].join(":")}
+          p={popup}
+        >
           <Tools p={popup} />
         </Overlays>
       )}

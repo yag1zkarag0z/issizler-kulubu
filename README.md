@@ -2,6 +2,14 @@
 
 İşsizlik Günlüğü'nde metin, emoji ve etiket paylaşılabilir. Anonim paylaşım, yanıtlar, oylar, gündem, takip, şikâyet ve hazır profil simgeleri kullanılabilir. Gönderilere en fazla 60 karakterlik 2–4 seçenekten oluşan anket eklenebilir. Her üye bir kez oy verebilir. Yeniden paylaşma, sabitleme, görüntülenme sayacı ve dosya yükleme yoktur.
 
+## Bugün kulüpte
+
+Akışta **Günün Tartışması** ile sohbete, **Tümü** düğmesiyle günlük seçkiye ulaşılır. Soru Türkiye saatiyle gece yarısı, mülakat sorusu pazartesileri değişir. Eski yanıtlar gönderi olarak kalır. İtiraflarda ve ret maillerinde kullanıcı adı gizlenir. Günün ret maili önceki günün ilk uygun paylaşımıdır. O gün paylaşım yoksa bugünkü ilk uygun mail kullanılır. İş Buldum Duvarı başarı hikâyelerini bir araya getirir.
+
+**Kulübün Nabzı** toplam üye ve son beş dakikada aktif olan üye sayısını gösterir. Bu hafta iş bulanlar pazartesiden itibaren hesaplanır. Kariyer sayıları için yalnızca herkese açık durumlar kullanılır. Ortalama süre için en az beş açık ve devam eden sayaç gerekir. Freelance çalışanlar ortalamaya girmez. Keşfet’teki son yedi gün özeti ayrı bir zaman aralığını kapsar.
+
+Taslaklar sekmenin oturum deposunda tutulur. Aynı hesap ve aynı yazma alanında geri yüklenir. Tarayıcı bu depolamayı engellerse yalnızca açık editörde kalır. Başarılı paylaşım ilgili taslağı, bu sekmeden çıkış yapmak ise sekmedeki tüm taslakları siler.
+
 ## Beta sürümü
 
 Yeni üyeler ilk girişte işsizlik süresini ay olarak seçebilir. Yanıt ya da geçme tercihi hesapta saklanır. Başlangıç günü Türkiye takviminden hesaplanır ve profil üzerinden düzeltilebilir. Paylaşım isteğe bağlıdır. Zaten çalışan bir üye haftalık işe girenler sayacına eklenmez. Özet son durumları sayar. Yeniden iş aramaya başlayanlar mevcut çalışan sayısından çıkar.

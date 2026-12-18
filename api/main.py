@@ -3,7 +3,7 @@ import asyncio
 import html
 from contextlib import suppress
 from fastapi.responses import HTMLResponse, PlainTextResponse, Response
-from . import maintenance
+from . import maintenance, daily
 from fastapi.staticfiles import StaticFiles
 import os
 import re
@@ -349,6 +349,7 @@ def day():
 def pulse(db=DB, u=OPTIONAL):
     return dict(
         uid=u.id if u else None,
+        day=day(),
         alerts=db.query(Note)
         .filter_by(user=u.id, dm=False, seen=False)
         .filter(Note.sender.not_in(excluded(u)))
@@ -393,6 +394,7 @@ def home(city: str = "", personal: bool = True, db=DB, u=OPTIONAL):
         .count()
         if u
         else 0,
+        club=daily.summary(db, d),
         stats=[
             people.count(),
             db.query(Post)
@@ -457,6 +459,13 @@ def feed(
         query = query.filter_by(parent=None)
     if board:
         query = query.filter(Post.id.in_(select(Board.post).where(Board.kind == board)))
+        if board in daily.QUESTIONS:
+            start = daily.prompt(board, day())["period"]
+            end = start + (7 if board == "interview" else 1)
+            query = query.filter(
+                Post.created >= daily.midnight(start),
+                Post.created < daily.midnight(end),
+            )
     query = query.filter(or_(Post.anon == True, Post.user.not_in(excluded(u))))
     if category >= 0:
         query = query.filter_by(category=category)
@@ -577,7 +586,10 @@ def thread(pid: int, offset: int = 0, db=DB, u=OPTIONAL):
 
 class Content(Input):
     duration: Literal[1, 24, 72, 168] | None = None
-    board: Literal["rejection", "review"] | None = None
+    prompt_period: int | None = None
+    board: (
+        Literal["rejection", "review", "discussion", "interview", "confession"] | None
+    ) = None
     rating: int | None = Field(default=None, ge=1, le=5, strict=True)
     website: str = ""
     poll: list[str] | None = Field(default=None, min_length=2, max_length=4)
@@ -631,10 +643,22 @@ def create(data: Content, db=DB, u=ME):
             if not data.rating or not 2 <= len(data.title) <= 80:
                 raise HTTPException(422, "Şirket adı ve puan gerekli.")
             data.category = 6
+        elif data.board in daily.QUESTIONS:
+            question = daily.prompt(data.board, day())
+            if data.prompt_period != question["period"]:
+                raise HTTPException(
+                    409, "Soru değişti. Sayfayı yenileyip yeni soruyu kontrol et."
+                )
+            data.title = question["text"]
+            data.category = 2 if data.board == "interview" else 0
+        elif data.board == "confession":
+            data.title = "İşsizler İtiraf Ediyor"
+            data.category = 11
         else:
             data.title = "Ret maili duvarı"
             data.category = 1
-        data.anon = True
+        if data.board not in daily.QUESTIONS:
+            data.anon = True
     if data.board != "review" and data.rating is not None:
         raise HTTPException(
             422, "Puan yalnızca şirket değerlendirmelerinde kullanılır."
@@ -955,8 +979,11 @@ def inbox(db=DB, u=ME):
 
 
 @app.post("/api/read")
-def read(db=DB, u=ME):
-    db.query(Note).filter_by(user=u.id, dm=False).update({"seen": True})
+def read(note_id: int | None = None, db=DB, u=ME):
+    notes = db.query(Note).filter_by(user=u.id, dm=False, seen=False)
+    if note_id is not None:
+        notes = notes.filter_by(id=note_id)
+    notes.update({"seen": True})
     return True
 
 

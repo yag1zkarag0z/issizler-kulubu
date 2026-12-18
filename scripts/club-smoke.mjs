@@ -69,16 +69,30 @@ try {
   await click("Sayaç ve rozetler");
   await fill("start", "2025-01-15");
   await fill("interviews", "12");
+  await modal.locator("[name=stage]").selectOption("interview");
   await modal.locator('[name="graduate"]').check();
   await click("Kaydet", modal);
   await modal.locator(".clubBadges").getByText("100 gün").waitFor();
   await modal.locator(".counterBox").waitFor();
   await page.waitForTimeout(200);
+  await modal.getByText("Mülakat bekliyorum").waitFor();
   await shot("club-profile");
   await click("İş buldum", modal);
   await btn("Yeniden iş arıyorum").waitFor();
+  const successBadge = modal.locator(".clubBadges .jobFound");
+  await successBadge.waitFor();
+  assert.equal(await successBadge.textContent(), "İş buldum");
+  await modal
+    .locator(".counterBox")
+    .screenshot({ path: "test-results/found.png" });
+  await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));
+  await modal
+    .locator(".counterBox")
+    .screenshot({ path: "test-results/found-dark.png" });
+  await page.evaluate(() => delete document.documentElement.dataset.theme);
   await click("Yeniden iş arıyorum");
   await btn("İş buldum", modal).waitFor();
+  assert.equal(await successBadge.count(), 0);
   await click("Kapat");
   await click("Ret maili duvarı");
   await click("Ret maili ekle", page.locator("main"));

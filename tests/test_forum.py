@@ -674,3 +674,115 @@ def test_long_thread_and_anonymous_filters():
     assert b.put(f"/api/filters/{uid}?mode=block").is_success
     assert b.get(f"/api/posts/{parent}").json()[-1]["user"] is None
     assert not b.get(f"/api/posts?author={uid}&scope=comments").json()["posts"]
+
+
+def test_daily_boards_and_anonymous_spotlight(monkeypatch):
+    from api import main, daily
+    from api.models import Post
+
+    a, _ = member("gununsorusu")
+    b, _ = member("kulupokuru")
+    d = main.day()
+    club = a.get("/api/home").json()["club"]
+    assert club["discussion"]["period"] == d
+    monday = club["interview"]["period"]
+    assert monday <= d < monday + 7
+    assert daily.prompt("interview", monday + 6) == club["interview"]
+    assert daily.prompt("interview", monday + 7)["text"] != club["interview"]["text"]
+    for kind in ("discussion", "interview"):
+        prompt = club[kind]
+        data = dict(board=kind, body="Yanıt " + kind, prompt_period=prompt["period"])
+        assert (
+            a.post(
+                "/api/posts", json={**data, "prompt_period": prompt["period"] - 1}
+            ).status_code
+            == 409
+        )
+        pid = post(a, **data)
+        item = b.get("/api/posts?board=" + kind).json()["posts"][0]
+        assert item["title"] == prompt["text"] and item["id"] == pid
+        assert item["user"]["name"] == "gununsorusu"
+    pid = post(a, board="confession", anon=False, body="Bir itirafım var.")
+    confession = b.get(f"/api/posts/{pid}").json()[0]
+    assert confession["user"] is None and confession["category"] == 11
+    assert (
+        a.post(
+            "/api/posts", json=dict(board="confession", body="a@example.com")
+        ).status_code
+        == 422
+    )
+    pid = post(a, board="rejection", body="Pozisyonumuz doldu.")
+    with Session() as db:
+        db.get(Post, pid).created = daily.midnight(d) - 1
+        db.commit()
+    assert b.get("/api/home").json()["club"]["rejection"] == dict(
+        id=pid, text="Pozisyonumuz doldu."
+    )
+    assert a.delete(f"/api/posts/{pid}").is_success
+    assert (b.get("/api/home").json()["club"]["rejection"] or {}).get("id") != pid
+    monkeypatch.setattr(main, "day", lambda: d + 7)
+    for kind in ("discussion", "interview"):
+        assert not b.get("/api/posts?board=" + kind).json()["posts"]
+
+
+def test_club_pulse_privacy_and_stage():
+    from api.models import Career
+    from api.community import today
+    from datetime import timedelta
+
+    a, uid = member("asamatesti")
+    b, _ = member("asamaokuru")
+    assert a.post("/api/welcome", json=dict(action="search", months=3)).is_success
+    data = dict(stage="interview", start=str(today() - timedelta(days=70)))
+    assert a.put("/api/career", json=data).is_success
+    pid = post(a)
+
+    def author():
+        return b.get(f"/api/posts/{pid}").json()[0]["user"]
+
+    assert "stage" not in author() and "days" not in author()
+    assert a.put("/api/settings", json=dict(career=True)).is_success
+    assert author()["stage"] == "interview" and author()["days"] == 70
+
+    def jobs():
+        return b.get("/api/home").json()["club"]["jobs"]
+
+    before = jobs()
+    assert a.post("/api/career/found").json()["stage"] == ""
+    assert jobs() == before + 1
+    assert a.put("/api/settings", json=dict(career=False)).is_success
+    assert jobs() == before
+    assert a.post("/api/career/restart").json()["stage"] == ""
+    assert a.put("/api/career", json=dict(stage="fake")).status_code == 422
+    with Session() as db:
+        from api import daily, main
+
+        # Isolate the sample within an uncommitted transaction.
+        db.query(Career).delete()
+        for i in range(5):
+            u = User(name=f"pulse{i}", email=f"pulse{i}@example.com")
+            db.add(u)
+            db.flush()
+            db.add(Career(user=u.id, start=str(today() - timedelta(days=10 + i))))
+            db.flush()
+            mean = daily.summary(db, main.day())["average"]
+            assert mean == (12 if i == 4 else None)
+        db.rollback()
+
+
+def test_notifications_read_individually():
+    a, _ = member("notalan")
+    b, _ = member("notyazan")
+    pid = post(a)
+    post(b, parent=pid, body="İlk yanıt.")
+    post(b, parent=pid, body="İkinci yanıt.")
+    first, second = a.get("/api/inbox").json()
+    assert not first["seen"] and not second["seen"]
+    path = "/api/read?note_id=" + str(first["id"])
+    assert b.post(path).is_success
+    assert a.get("/api/pulse").json()["alerts"] == 2
+    assert a.post(path).is_success
+    assert a.get("/api/pulse").json()["alerts"] == 1
+    assert a.get("/api/inbox").json()[0]["seen"]
+    assert a.post("/api/read").is_success
+    assert a.get("/api/pulse").json()["alerts"] == 0

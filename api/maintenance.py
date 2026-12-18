@@ -90,6 +90,22 @@ def migrate():
                 dict(t=now()),
             )
 
+        if not db.execute(
+            text("SELECT 1 FROM schema_versions WHERE version=3")
+        ).first():
+            if "stage" not in {
+                col["name"] for col in inspect(db).get_columns("careers")
+            }:
+                db.execute(
+                    text(
+                        "ALTER TABLE careers ADD COLUMN stage VARCHAR(12) NOT NULL DEFAULT ''"
+                    )
+                )
+            db.execute(
+                text("INSERT INTO schema_versions(version,applied) VALUES(3,:t)"),
+                dict(t=now()),
+            )
+
 
 def verified(path):
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:

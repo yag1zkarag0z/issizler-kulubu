@@ -1,3 +1,4 @@
+import { useDraft } from "./drafts";
 import { useState } from "react";
 import {
   CalendarDays,
@@ -13,11 +14,21 @@ import { api, Form, Modal, useClub, User, Post } from "./shared";
 import { Trap } from "./access";
 
 export const boards = {
+  discussion: "Günün Tartışması",
+  interview: "Haftanın Mülakat Sorusu",
+  confession: "İşsizler İtiraf Ediyor",
   rejection: "Ret maili duvarı",
   review: "Şirket değerlendirmeleri",
 };
 export type BoardKey = keyof typeof boards;
 
+export const boardAction = {
+  review: "Şirketi değerlendir",
+  rejection: "Ret maili ekle",
+  interview: "Yanıtını yaz",
+  discussion: "Tartışmaya katıl",
+  confession: "İtirafını yaz",
+};
 export function Counter({ user, mine }: { user: User; mine: boolean }) {
   const { open, refresh, toast } = useClub();
   const [busy, set] = useState(false);
@@ -46,10 +57,19 @@ export function Counter({ user, mine }: { user: User; mine: boolean }) {
       set(false);
     }
   };
-  if (!mine && !user.employed && user.days == null && !user.badges?.length)
+  if (
+    !mine &&
+    !user.employed &&
+    !user.stage &&
+    user.days == null &&
+    !user.badges?.length
+  )
     return null;
   return (
-    <section className="counterBox">
+    <section
+      className="counterBox"
+      data-found={!!user.employed && !user.workingOnEntry}
+    >
       <div className="counterTitle">
         {user.employed ? <PartyPopper /> : <CalendarDays />}
         <div>
@@ -71,8 +91,21 @@ export function Counter({ user, mine }: { user: User; mine: boolean }) {
                     (mine ? " gündür iş arıyorum" : " gündür iş arıyor")
                 : mine
                   ? "İşsizlik sayacı"
-                  : "Rozetler"}
+                  : user.stage
+                    ? "Güncel durum"
+                    : "Rozetler"}
           </strong>
+          {user.stage && (
+            <small>
+              {user.stage === "interview"
+                ? mine
+                  ? "Mülakat bekliyorum"
+                  : "Mülakat bekliyor"
+                : mine
+                  ? "Freelance çalışıyorum"
+                  : "Freelance çalışıyor"}
+            </small>
+          )}
           {user.employed && user.days != null ? (
             <small>Arama süresi · {user.days} gün</small>
           ) : mine && !user.employed && user.days == null ? (
@@ -83,7 +116,12 @@ export function Counter({ user, mine }: { user: User; mine: boolean }) {
       {!!user.badges?.length && (
         <div className="clubBadges">
           {user.badges.map((b) => (
-            <span key={b}>{b}</span>
+            <span
+              key={b}
+              className={b === "İş buldum" ? "jobFound" : undefined}
+            >
+              {b}
+            </span>
           ))}
         </div>
       )}
@@ -118,6 +156,7 @@ export function Career() {
         submit={async (d) => {
           await api("career", "PUT", {
             start: d.start || null,
+            stage: d.stage || "",
             graduate: !!d.graduate,
             interviews: Number(d.interviews),
           });
@@ -152,6 +191,20 @@ export function Career() {
           />
           <small>10 mülakatta “Mülakat gazisi” rozeti açılır.</small>
         </label>
+        {!me.employed && (
+          <label>
+            Güncel durum
+            <select name="stage" defaultValue={me.stage || ""}>
+              <option value="">Otomatik</option>
+              <option value="interview">Mülakat bekliyorum</option>
+              <option value="freelance">Freelance çalışıyorum</option>
+            </select>
+            <small>
+              Profilinde ve gönderilerinde görünürlüğünü gizlilik ayarlarından
+              yönetebilirsin.
+            </small>
+          </label>
+        )}
         <label className="check">
           <input type="checkbox" name="graduate" defaultChecked={me.graduate} />
           Yeni mezunum
@@ -181,19 +234,27 @@ export function BoardHeader({
   query: string;
   search: (q: string) => void;
 }) {
-  const { open, secure } = useClub();
+  const { open, secure, home } = useClub();
   const review = board === "review";
   const [term, set] = useState(query);
   return (
     <section className="boardIntro">
-      <div>
-        {review ? <Building2 /> : <MailOpen />}
+      {board === "interview" || board === "discussion" ? (
+        <h2>{home.club?.[board].text}</h2>
+      ) : board === "confession" ? (
         <p>
-          {review
-            ? "Mülakat ve çalışma deneyimlerini anonim olarak paylaş."
-            : "Aldığın ret yanıtını kişisel bilgileri çıkararak anonim paylaş."}
+          İçinde kalanları isim vermeden anlat. Tüm itiraflar anonim paylaşılır.
         </p>
-      </div>
+      ) : (
+        <div>
+          {review ? <Building2 /> : <MailOpen />}
+          <p>
+            {review
+              ? "Mülakat ve çalışma deneyimlerini anonim olarak paylaş."
+              : "Aldığın ret yanıtını kişisel bilgileri çıkararak anonim paylaş."}
+          </p>
+        </div>
+      )}
       <div>
         <form
           onSubmit={(e) => {
@@ -220,7 +281,7 @@ export function BoardHeader({
           className="primary"
           onClick={() => secure(() => open({ type: board }))}
         >
-          {review ? "Şirketi değerlendir" : "Ret maili ekle"}
+          {boardAction[board]}
           <ArrowRight size={16} />
         </button>
       </div>
@@ -230,23 +291,37 @@ export function BoardHeader({
 
 export function BoardForm({ board }: { board: BoardKey }) {
   const review = board === "review";
-  const { go, refresh, toast } = useClub();
-  const [rating, set] = useState(0);
+  const { go, refresh, toast, home } = useClub();
+  const [question] = useState(() =>
+    board === "interview" || board === "discussion"
+      ? home.club?.[board]
+      : undefined,
+  );
+  const { value, patch, discard } = useDraft(
+    board + "-" + (question?.period ?? ""),
+  );
+  const rating = value.rating;
   return (
-    <Modal title={review ? "Şirketi değerlendir" : "Ret maili ekle"} wide>
+    <Modal title={boardAction[board]} wide>
       <Form
-        button="Anonim paylaş"
+        button={question && !value.anon ? "Yanıtla" : "Anonim paylaş"}
         submit={async (d) => {
           if (review && !rating) throw Error("Şirket için bir puan seç.");
           await api("posts", "POST", {
             ...d,
-            anon: true,
+            prompt_period: question?.period,
+            anon: question ? value.anon : true,
             board,
             rating: review ? rating : undefined,
           });
+          discard();
           go({ board, sort: "new" });
           refresh();
-          toast("Anonim olarak paylaşıldı.");
+          toast(
+            question && !value.anon
+              ? "Yanıtın paylaşıldı."
+              : "Anonim olarak paylaşıldı.",
+          );
         }}
       >
         <Trap />
@@ -256,6 +331,8 @@ export function BoardForm({ board }: { board: BoardKey }) {
               Şirket adı
               <input
                 name="title"
+                value={value.title}
+                onChange={(e) => patch({ title: e.target.value })}
                 autoFocus
                 minLength={2}
                 maxLength={80}
@@ -270,7 +347,7 @@ export function BoardForm({ board }: { board: BoardKey }) {
                   key={n}
                   aria-label={n + " yıldız"}
                   aria-pressed={rating === n}
-                  onClick={() => set(n)}
+                  onClick={() => patch({ rating: n })}
                 >
                   <Star
                     size={24}
@@ -283,26 +360,55 @@ export function BoardForm({ board }: { board: BoardKey }) {
           </>
         )}
         <label>
-          {review ? "Deneyimin" : "Ret maili metni"}
+          {question?.text ??
+            (review
+              ? "Deneyimin"
+              : board === "confession"
+                ? "İtirafın"
+                : "Ret maili metni")}
           <textarea
             name="body"
+            value={value.body}
+            onChange={(e) => patch({ body: e.target.value })}
             rows={6}
             autoFocus={!review}
             required
             minLength={2}
             maxLength={2000}
             placeholder={
-              review
-                ? "Neler iyi gitti, neler daha iyi olabilirdi?"
-                : "Başvurunuza gösterdiğiniz ilgi için teşekkür ederiz…"
+              question
+                ? "Sen nasıl yanıt verirdin?"
+                : board === "confession"
+                  ? "İtiraf ediyorum…"
+                  : review
+                    ? "Neler iyi gitti, neler daha iyi olabilirdi?"
+                    : "Başvurunuza gösterdiğiniz ilgi için teşekkür ederiz…"
             }
           />
         </label>
-        <p className="privacyHint">
-          <LockKeyhole size={17} />
-          Adın gizli kalır. Kişi adlarını, imzaları, telefonları ve e-posta
-          adreslerini metinden çıkar. Hesap bağlantısı moderasyon için saklanır.
-        </p>
+        {(value.body || value.title || rating > 0) && (
+          <button className="draftClear" type="button" onClick={discard}>
+            Taslağı sil
+          </button>
+        )}
+        {question && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={value.anon}
+              onChange={(e) => patch({ anon: e.target.checked })}
+            />
+            Anonim paylaş
+          </label>
+        )}
+        {(!question || value.anon) && (
+          <p className="privacyHint">
+            <LockKeyhole size={17} />
+            Adın gizli kalır. Kişi adlarını, imzaları, telefonları ve e-posta
+            adreslerini metinden çıkar. Hesap bağlantısı moderasyon için
+            saklanır.
+          </p>
+        )}
       </Form>
     </Modal>
   );
@@ -324,8 +430,8 @@ export function BoardTag({ post }: { post: Post }) {
         </>
       ) : (
         <>
-          <MailOpen size={15} />
-          Ret maili duvarı
+          {kind === "rejection" && <MailOpen size={15} />}
+          {boards[kind]}
         </>
       )}
     </button>

@@ -1,3 +1,5 @@
+import { Daily } from "./daily";
+import { useDraft, clearDrafts } from "./drafts";
 import { PreferencesForm, Sessions, Network, EmailForm, Pager } from "./member";
 import { Account, Security, UserFilter } from "./access";
 import { BoardTag, BoardForm, Career, Counter } from "./club";
@@ -172,6 +174,69 @@ function PostPoll({ id, poll }: { id: number; poll: PollResult }) {
   );
 }
 
+function careerLabel(user: User) {
+  if (user.employed) return user.workingOnEntry ? "Çalışıyor" : "İş buldu";
+  if (user.stage === "interview") return "Mülakat bekliyor";
+  if (user.stage === "freelance") return "Freelance çalışıyor";
+  if (user.days != null)
+    return user.days === 0
+      ? "Bugün iş aramaya başladı"
+      : user.days + " gündür işsiz";
+  if (user.badges?.includes("Yeni mezun")) return "Yeni mezun";
+  if (!user.seeking) return "";
+  if (user.seeking.endsWith("gün")) return user.seeking + "dür iş arıyor";
+  if (user.seeking.endsWith("ay") || user.seeking.endsWith("yıl"))
+    return user.seeking + "dır iş arıyor";
+  return user.seeking;
+}
+
+function Author({ user, comment }: { user: User | null; comment: boolean }) {
+  const { open } = useClub();
+  const [preview, show] = useState(false);
+  const label = user ? careerLabel(user) : "";
+  const found = user?.employed && !user.workingOnEntry;
+  return (
+    <>
+      <button
+        className="author"
+        disabled={!user}
+        onPointerEnter={(e) => {
+          if (e.pointerType === "mouse") show(true);
+        }}
+        onPointerLeave={() => show(false)}
+        onFocus={(e) => {
+          if (e.currentTarget.matches(":focus-visible")) show(true);
+        }}
+        onBlur={() => show(false)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && preview) {
+            show(false);
+            e.stopPropagation();
+          }
+        }}
+        onClick={() => user && open({ type: "user", id: user.id })}
+      >
+        <Avatar user={user} size={comment ? 32 : 46} />
+        <span>{user?.name || "Anonim"}</span>
+        {user?.mod && <ShieldCheck size={15} />}
+        {preview && user && (
+          <span className="profilePreview" aria-hidden="true">
+            <b>{user.name}</b>
+            {[user.job, user.sector].filter(Boolean).join(" · ")}
+            {label && <small>{label}</small>}
+            {user.bio && <span>{user.bio}</span>}
+          </span>
+        )}
+      </button>
+      {!comment && label && (
+        <span className="seeking">
+          <span className={found ? "jobFound" : ""}>{label}</span>
+        </span>
+      )}
+    </>
+  );
+}
+
 export function Card({
   p: original,
   onReply,
@@ -225,39 +290,7 @@ export function Card({
       }}
     >
       <div className="byline">
-        <button
-          className="author"
-          disabled={!p.user}
-          onClick={() => open({ type: "user", id: p.user!.id })}
-        >
-          <Avatar user={p.user} size={comment ? 32 : 46} />
-          <span>{p.user?.name || "Anonim"}</span>
-          {p.user?.mod && <ShieldCheck size={15} />}
-        </button>
-        {!comment && p.user?.employed && (
-          <span className="seeking">
-            · {p.user.workingOnEntry ? "Çalışıyor" : "İş buldu"}
-          </span>
-        )}
-        {!comment && p.user && !p.user.employed && p.user.days != null && (
-          <span className="seeking">· {p.user.days} gündür iş arıyor</span>
-        )}
-        {!comment &&
-          p.user?.days == null &&
-          !p.user?.employed &&
-          p.user?.seeking && (
-            <span className="seeking">
-              · {p.user.seeking}
-              {p.user.seeking.endsWith("ay")
-                ? "dır"
-                : p.user.seeking.endsWith("gün")
-                  ? "dür"
-                  : p.user.seeking.endsWith("yıl")
-                    ? "dır"
-                    : ""}{" "}
-              iş arıyor
-            </span>
-          )}
+        <Author user={p.user} comment={comment} />
         {p.edited && <small>Düzenlendi</small>}
         <time>· {ago(p.created).replace(" önce", "")}</time>
         {!comment && onReply && <Category id={p.category} />}
@@ -314,7 +347,7 @@ export function Card({
         )}
       </div>
       <BoardTag post={p} />
-      {!p.board || p.board.kind === "review"
+      {!p.board || ["review", "interview", "discussion"].includes(p.board.kind)
         ? !comment &&
           p.title && (
             <h2>
@@ -389,6 +422,53 @@ export function Card({
   );
 }
 
+function Reply({
+  parent,
+  done,
+}: {
+  parent: number;
+  done: (id: number) => void;
+}) {
+  const { value, patch, discard } = useDraft("reply:" + parent);
+  return (
+    <Form
+      button="Yorum yap"
+      submit={async () => {
+        const id = await api<number>("posts", "POST", {
+          parent,
+          body: value.body,
+          anon: value.anon,
+        });
+        discard();
+        done(id);
+      }}
+    >
+      <textarea
+        id="reply"
+        name="body"
+        value={value.body}
+        onChange={(e) => patch({ body: e.target.value })}
+        placeholder="Düşüncelerini paylaş…"
+        rows={2}
+        required
+        minLength={2}
+        maxLength={8000}
+      />
+      <label className="check">
+        <input
+          type="checkbox"
+          name="anon"
+          checked={value.anon}
+          onChange={(e) => patch({ anon: e.target.checked })}
+        />
+        Anonim paylaş
+      </label>
+      <small>
+        Anonim yanıtında adın gizlenir. Hesap bağlantın sistemde kalır.
+      </small>
+    </Form>
+  );
+}
 function Thread({ id }: { id: Popup["id"] }) {
   const { secure, revision, refresh, home, open } = useClub(),
     data = useData<Post[]>("posts/" + id, revision);
@@ -452,36 +532,15 @@ function Thread({ id }: { id: Popup["id"] }) {
           Yorum yapmak için giriş yap
         </button>
       ) : (
-        <Form
-          button="Yorum yap"
-          submit={async (d) => {
-            const created = await api<number>("posts", "POST", {
-              body: d.body,
-              parent: target?.id || post.id,
-              anon: !!d.anon,
-            });
+        <Reply
+          key={target?.id || post.id}
+          parent={target?.id || post.id}
+          done={(created) => {
             set(undefined);
             if (post.count >= 40) open({ type: "thread", id: created });
             refresh();
           }}
-        >
-          <textarea
-            id="reply"
-            name="body"
-            placeholder="Düşüncelerini paylaş…"
-            rows={2}
-            required
-            minLength={2}
-            maxLength={8000}
-          />
-          <label className="check">
-            <input type="checkbox" name="anon" />
-            Anonim paylaş
-          </label>
-          <small>
-            Anonim yanıtında adın gizlenir. Hesap bağlantın sistemde kalır.
-          </small>
-        </Form>
+        />
       )}
       {tree(post.id)}
       {comments.length < post.count && (
@@ -711,29 +770,60 @@ function Profile({ id }: { id: Popup["id"] }) {
     </Modal>
   );
 }
-type Note = { id: number; created: number; text: string; post: number | null };
+type Note = {
+  seen: boolean;
+  id: number;
+  created: number;
+  text: string;
+  post: number | null;
+};
 function Notifications() {
-  const { revision, refresh, open } = useClub();
-  const notes = useData<Note[]>("inbox", revision);
-  useEffect(() => {
-    api("read", "POST").then(refresh);
-  }, []);
+  const { revision, refresh, open, toast, home } = useClub();
+  const notes = useData<Note[]>("inbox", revision + ":" + home.alerts);
+  async function mark(n?: Note) {
+    try {
+      if (!n?.seen) {
+        await api("read" + (n ? "?note_id=" + n.id : ""), "POST");
+        refresh();
+      }
+      if (n?.post) open({ type: "thread", id: n.post });
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  }
   return (
     <Modal title="Bildirimler">
+      {home.alerts > 0 && (
+        <button className="markRead" onClick={() => mark()}>
+          Tümünü okundu işaretle
+        </button>
+      )}
       {notes?.map((n) => (
         <button
-          className="row"
           key={n.id}
-          disabled={!n.post}
-          onClick={() => n.post && open({ type: "thread", id: n.post })}
+          className={"row" + (n.seen ? "" : " unread")}
+          disabled={n.seen && !n.post}
+          onClick={() => mark(n)}
         >
           <span>
+            {!n.seen && <b className="unreadDot" aria-label="Okunmadı" />}
             {n.text}
             <small>{ago(n.created)}</small>
           </span>
         </button>
       ))}
-      {!notes?.length && <p>Henüz bildirim yok.</p>}
+      {!notes ? (
+        <p>Bildirimler yükleniyor…</p>
+      ) : (
+        !notes.length && (
+          <>
+            <p>Henüz bildirim yok.</p>
+            <small>
+              Yanıtlar ve etiketlendiğin gönderiler burada görünecek.
+            </small>
+          </>
+        )
+      )}
     </Modal>
   );
 }
@@ -791,10 +881,18 @@ function Reports() {
     </Admin>
   );
 }
+const templates: Record<number, string> = {
+  2: "Pozisyon · \nMülakat sorusu · \nDeneyimim · ",
+  7: "Pozisyon · \nÇalışma şekli · \nBaşvuru veya referans koşulları · ",
+  12: "İş arama sürecim · \nİşe yarayanlar · ",
+};
 export function Overlays({ p, children }: { p: Popup; children: ReactNode }) {
   const { open, refresh, home, toast, go } = useClub();
-  const [options, setOptions] = useState<string[]>([]),
-    [duration, setDuration] = useState(24);
+  const { value, patch, discard, setOptions, setDuration } = useDraft(
+    "create:" + (p.category ?? 0),
+  );
+  const { options, duration } = value;
+  const template = templates[value.category ?? p.category ?? 0];
   const url = location.origin + "/?gonderi=" + p.id;
   switch (p.type) {
     case "login":
@@ -853,6 +951,11 @@ export function Overlays({ p, children }: { p: Popup; children: ReactNode }) {
       return <Security />;
     case "career":
       return <Career />;
+    case "daily":
+      return <Daily />;
+    case "discussion":
+    case "interview":
+    case "confession":
     case "review":
     case "rejection":
       return <BoardForm board={p.type} />;
@@ -879,6 +982,7 @@ export function Overlays({ p, children }: { p: Popup; children: ReactNode }) {
                 duration: options.length ? duration : undefined,
                 poll: options.length ? options : undefined,
               });
+              discard();
               go({ sort: "new" });
               refresh();
               open({ type: "thread", id });
@@ -886,7 +990,11 @@ export function Overlays({ p, children }: { p: Popup; children: ReactNode }) {
           >
             <label>
               Kategori
-              <select name="category" defaultValue={p.category}>
+              <select
+                name="category"
+                value={value.category ?? p.category ?? 0}
+                onChange={(e) => patch({ category: +e.target.value })}
+              >
                 {cats.map(([name], i) => (
                   <option value={i} key={name}>
                     {name}
@@ -899,6 +1007,8 @@ export function Overlays({ p, children }: { p: Popup; children: ReactNode }) {
               <input
                 autoFocus
                 name="title"
+                value={value.title}
+                onChange={(e) => patch({ title: e.target.value })}
                 placeholder="Ne hakkında konuşmak istiyorsun?"
                 minLength={3}
                 maxLength={160}
@@ -907,15 +1017,8 @@ export function Overlays({ p, children }: { p: Popup; children: ReactNode }) {
             <label>
               İçerik
               <textarea
-                defaultValue={
-                  p.category === 2
-                    ? "Pozisyon · \nMülakat sorusu · \nDeneyimim · "
-                    : p.category === 7
-                      ? "Pozisyon · \nÇalışma şekli · \nBaşvuru veya referans koşulları · "
-                      : p.category === 12
-                        ? "İş arama sürecim · \nİşe yarayanlar · "
-                        : ""
-                }
+                value={value.body}
+                onChange={(e) => patch({ body: e.target.value })}
                 rows={6}
                 name="body"
                 placeholder="Deneyimini paylaş, soru sor veya @ ile bir üyeyi etiketle…"
@@ -924,6 +1027,15 @@ export function Overlays({ p, children }: { p: Popup; children: ReactNode }) {
                 required
               />
             </label>
+            {!value.body && template && (
+              <button
+                type="button"
+                className="addPoll"
+                onClick={() => patch({ body: template })}
+              >
+                Yazı şablonunu kullan
+              </button>
+            )}
             {options.length ? (
               <PollEditor
                 duration={duration}
@@ -941,8 +1053,18 @@ export function Overlays({ p, children }: { p: Popup; children: ReactNode }) {
                 Anket ekle
               </button>
             )}
+            {(value.body || value.title || options.length > 0) && (
+              <button type="button" className="draftClear" onClick={discard}>
+                Taslağı sil
+              </button>
+            )}
             <label className="check">
-              <input type="checkbox" name="anon" />
+              <input
+                type="checkbox"
+                name="anon"
+                checked={value.anon}
+                onChange={(e) => patch({ anon: e.target.checked })}
+              />
               Anonim paylaş
             </label>
             <small>
@@ -1035,6 +1157,7 @@ export function Overlays({ p, children }: { p: Popup; children: ReactNode }) {
                 p.type === "erase" ? "account" : "posts/" + p.id,
                 "DELETE",
               );
+              if (p.type === "erase") clearDrafts();
               go();
               refresh();
             }}
@@ -1082,7 +1205,9 @@ export function Overlays({ p, children }: { p: Popup; children: ReactNode }) {
             <p>
               Oturum çerezi en fazla 7 gün geçerlidir. Oturumlarını yönetebilmen
               için cihaz türünü kaydederiz. Tema, gündem şehri ve
-              kişiselleştirme tercihin bu tarayıcıda saklanır.
+              kişiselleştirme tercihin bu tarayıcıda saklanır. Gönderi ve yorum
+              taslakların bu sekmede tutulur. Sayfayı yenilediğinde geri gelir,
+              paylaşınca veya bu sekmeden çıkış yapınca silinir.
             </p>
             <h3>Silme ve itiraz</h3>
             <p>

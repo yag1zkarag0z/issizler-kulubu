@@ -1,3 +1,4 @@
+import { Pulse } from "./daily";
 import { useState } from "react";
 import { Trends } from "./trends";
 import { ChevronRight } from "lucide-react";
@@ -54,6 +55,13 @@ function Explore() {
       </div>
       {tab === -2 && data && (
         <>
+          <button
+            className="dailyEntry"
+            onClick={() => open({ type: "daily" })}
+          >
+            Bugün kulüpte <ChevronRight size={17} />
+          </button>
+          <Pulse />
           <div className="weekPanel">
             <h3>Kulüpte son 7 gün</h3>
             <div className="adminFigures">

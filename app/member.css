@@ -35,7 +35,7 @@
   place-items: center;
   width: 41px;
   height: 41px;
-  background: var(--peach);
+  background: var(--accent-soft);
   color: var(--accent);
   border-radius: 50%;
 }
@@ -81,7 +81,7 @@
   color: var(--ink);
   padding: 0;
   border: none;
-  outline-color: var(--orange);
+  outline-color: var(--accent);
 }
 .monthInput input::-webkit-inner-spin-button {
   appearance: none;
@@ -101,7 +101,7 @@
 }
 .monthOptions button[aria-pressed="true"],
 .monthOptions button:hover {
-  background: var(--peach);
+  background: var(--accent-soft);
   color: var(--accent);
   border-color: var(--accent);
 }
@@ -110,7 +110,7 @@
   font-size: 14px;
 }
 .welcome input[type="checkbox"] {
-  accent-color: var(--orange);
+  accent-color: var(--accent);
   flex: none;
 }
 .welcome small {
@@ -148,7 +148,7 @@
   color: var(--muted);
 }
 .activityTabs button[aria-pressed="true"] {
-  box-shadow: 0 2px var(--orange);
+  box-shadow: 0 2px var(--brand);
 }
 .pollTime {
   margin-top: 10px;
@@ -174,7 +174,7 @@
   color: var(--muted);
 }
 .focusComment {
-  background: var(--peach);
+  background: var(--accent-soft);
 }
 .comment[data-entry] {
   scroll-margin: 80px;

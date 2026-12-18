@@ -58,7 +58,7 @@
   font-size: 14px;
 }
 .quickCareer:hover {
-  background: var(--peach);
+  background: var(--accent-soft);
 }
 .left nav button {
   padding-right: 10px;
@@ -86,11 +86,36 @@
 }
 .clubBadges span {
   padding: 4px 10px;
-  background: var(--peach);
+  background: var(--accent-soft);
   color: var(--accent);
   border-radius: 30px;
   font-weight: 600;
   font-size: 12px;
+}
+.clubBadges .jobFound,
+.seeking .jobFound,
+.left .quickCareer[data-found="true"] {
+  color: var(--success-text);
+  background: var(--success-soft);
+}
+.counterBox[data-found="true"] .counterTitle svg {
+  color: var(--success-text);
+}
+.seeking .jobFound {
+  border-radius: 30px;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.jobFound::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  vertical-align: 1px;
+  background: var(--success);
+  border-radius: 50%;
 }
 .boardIntro {
   padding: 16px var(--pad) 18px;
@@ -177,7 +202,7 @@
   border-bottom: 3px solid transparent;
 }
 .adminTabs button[aria-pressed="true"] {
-  border-color: var(--orange);
+  border-color: var(--accent);
   color: var(--accent);
 }
 .adminLog {

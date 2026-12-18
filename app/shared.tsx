@@ -47,6 +47,7 @@ export type User = {
   workingOnEntry?: boolean;
   employed?: boolean;
   start?: string | null;
+  stage?: "" | "interview" | "freelance";
   graduate?: boolean;
   interviews?: number;
   badges?: string[];
@@ -68,10 +69,12 @@ export type PollResult = {
   counts: number[];
   choice: number | null;
 };
+export type BoardKind =
+  "review" | "rejection" | "discussion" | "interview" | "confession";
 export type Post = {
   edited?: number;
   deleted?: boolean;
-  board?: { kind: "review" | "rejection"; rating?: number };
+  board?: { kind: BoardKind; rating?: number };
   id: number;
   created: number;
   user: User | null;
@@ -102,6 +105,14 @@ export type Home = {
   demo: boolean;
   cognito: boolean;
   stats: number[];
+  club?: {
+    placeholder: string;
+    discussion: { text: string; period: number };
+    interview: { text: string; period: number };
+    rejection: { id: number; text: string } | null;
+    jobs: number;
+    average: number | null;
+  };
   trends: [string, number][];
   poll: {
     question: string;
@@ -119,7 +130,7 @@ export type Popup = {
   post?: Post;
 };
 export type Feed = {
-  board: "" | "review" | "rejection";
+  board: "" | BoardKind;
   scope: string;
   category: number;
   sort: string;
@@ -174,7 +185,7 @@ export async function api<T = unknown>(
     );
   return body;
 }
-export function useData<T>(url: string, version = 0) {
+export function useData<T>(url: string, version: number | string = 0) {
   const [value, set] = useState<T>();
   const { toast, open } = useClub();
   useEffect(() => {

@@ -115,6 +115,7 @@ def career_info(c, private=False):
     if c.found and not c.working_on_entry:
         badges.append("İş buldum")
     result = dict(
+        stage=c.stage or "",
         days=days,
         employed=bool(c.found),
         workingOnEntry=bool(c.working_on_entry),
@@ -126,6 +127,7 @@ def career_info(c, private=False):
 
 
 class Status(BaseModel):
+    stage: Literal["", "interview", "freelance"] = ""
     start: date | None = None
     graduate: bool = False
     interviews: int = Field(default=0, ge=0, le=10000)
@@ -139,6 +141,7 @@ def save_status(data: Status, db=DB, u=ME):
     if c.found and data.start and data.start.isoformat() > c.found:
         raise HTTPException(422, "Önce yeniden iş aramaya başla.")
     c.start = data.start.isoformat() if data.start else None
+    c.stage = "" if c.found else data.stage
     c.graduate = data.graduate
     c.interviews = data.interviews
     u.seeking = ""
@@ -149,6 +152,7 @@ def save_status(data: Status, db=DB, u=ME):
 @router.post("/career/{status}")
 def job_status(status: Literal["found", "restart"], db=DB, u=ME):
     c = db.get(Career, u.id) or Career(user=u.id, interviews=0)
+    c.stage = ""
     if status == "found":
         c.found = c.found or today().isoformat()
     elif c.found:

@@ -215,6 +215,7 @@ class Career(Base):
     user = link(primary_key=True)
     start = Column(String(10))
     found = Column(String(10))
+    stage = Column(String(12), nullable=False, default="", server_default="")
     working_on_entry = Column(
         Boolean, nullable=False, default=False, server_default=false()
     )
