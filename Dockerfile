@@ -11,7 +11,7 @@ RUN npm run build
 FROM python:3.12-slim
 WORKDIR /app
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 SERVE_WEB=1 DEMO=0
-COPY api/requirements.txt api/constraints.txt ./api/
+COPY api/requirements.txt ./api/
 RUN pip install --no-cache-dir -r api/requirements.txt && useradd --create-home club && mkdir data && chown club:club data
 COPY api/*.py ./api/
 COPY --from=frontend /app/out ./out

@@ -40,6 +40,7 @@ from .auth import COGNITO, DB, ME, OPTIONAL, ORIGIN, moderator, router
 from .extras import router as extras_router
 from .models import (
     DEMO,
+    HOSTED,
     PROD,
     Ballot,
     Follow,
@@ -58,6 +59,10 @@ from .seed import seed, seed_diary
 
 @asynccontextmanager
 async def lifespan(app):
+    if HOSTED:
+        # Cloud functions initialize on first DB use, even without an ASGI lifespan.
+        yield
+        return
     maintenance.migrate()
     if DEMO:
         seed()
@@ -1001,7 +1006,7 @@ def health(db=DB):
 
 @app.get("/robots.txt")
 def robots():
-    if not PROD:
+    if not PROD or os.getenv("VERCEL_ENV") == "preview":
         return PlainTextResponse("User-agent: *\nDisallow: /\n")
     return PlainTextResponse(
         f"User-agent: *\nDisallow: /api/\nDisallow: /*?gonderi=\nSitemap: {ORIGIN}/sitemap.xml\n"
@@ -1016,32 +1021,38 @@ def sitemap():
     )
 
 
-if os.getenv("SERVE_WEB") == "1":
-    template = Path("out/index.html").read_text(encoding="utf8")
-
-    @app.get("/", response_class=HTMLResponse)
-    def landing(gonderi: str = "", db=DB):
-        title = "İşsizler Kulübü"
-        description = "İş arama, mülakatlar ve çalışma hayatı üzerine Türkçe topluluk."
-        url = ORIGIN + "/"
-        if gonderi.isascii() and gonderi.isdigit() and len(gonderi) <= 16:
-            post = (
-                db.query(Post)
-                .filter_by(id=int(gonderi), hidden=False, anon=False)
-                .first()
-            )
+def link_preview(gonderi, db):
+    title = "İşsizler Kulübü"
+    description = "İş arama, mülakatlar ve çalışma hayatı üzerine Türkçe topluluk."
+    url = ORIGIN + "/"
+    if gonderi.isascii() and gonderi.isdigit() and len(gonderi) <= 16:
+        pid = int(gonderi)
+        if 0 < pid <= 2147483647:
+            post = db.query(Post).filter_by(id=pid, hidden=False, anon=False).first()
             if post and post.user and not post.parent:
                 title = (post.title or "Topluluk gönderisi")[:90] + " · İşsizler Kulübü"
                 description = " ".join(post.body.split())[:160]
                 url += f"?gonderi={post.id}"
+    return dict(title=title, description=description, url=url, type="website")
+
+
+@app.get("/internal/preview/{gonderi}", include_in_schema=False)
+def preview(gonderi: str, db=DB):
+    return JSONResponse(
+        link_preview(gonderi, db), headers={"Cache-Control": "no-store"}
+    )
+
+
+if not HOSTED and os.getenv("SERVE_WEB") == "1":
+    template = Path("out/index.html").read_text(encoding="utf8")
+
+    @app.get("/", response_class=HTMLResponse)
+    def landing(gonderi: str = "", db=DB):
+        metadata = link_preview(gonderi, db)
+        url = metadata["url"]
         tags = "".join(
             f'<meta property="og:{k}" content="{html.escape(v, quote=True)}"/>'
-            for k, v in {
-                "title": title,
-                "description": description,
-                "url": url,
-                "type": "website",
-            }.items()
+            for k, v in metadata.items()
         )
         tags += f'<link rel="canonical" href="{html.escape(url, quote=True)}"/>'
         if gonderi:

@@ -786,3 +786,40 @@ def test_notifications_read_individually():
     assert a.get("/api/inbox").json()[0]["seen"]
     assert a.post("/api/read").is_success
     assert a.get("/api/pulse").json()["alerts"] == 0
+
+
+def test_private_link_preview():
+    client, _ = member("onizleme")
+    guest = TestClient(app)
+    public = post(client, body="Açık gönderi")
+    secret = post(client, body="Anonim metin", anon=True)
+    reply = post(client, parent=public, body="Yanıt metni")
+
+    def preview(pid):
+        result = guest.get(f"/internal/preview/{pid}")
+        assert result.headers["Cache-Control"] == "no-store"
+        return result.json()
+
+    assert preview(public)["description"] == "Açık gönderi"
+    assert preview(public)["url"].endswith(f"?gonderi={public}")
+    fallback = preview(0)
+    assert preview(secret) == preview(reply) == preview(9999999999999999) == fallback
+    assert client.delete(f"/api/posts/{public}").is_success
+    assert preview(public) == fallback
+    assert guest.get(f"/api/internal/preview/{secret}").status_code == 404
+
+
+def test_function_startup_is_lazy_and_retention_repeats(monkeypatch):
+    from api import maintenance
+
+    calls = []
+    monkeypatch.setattr(maintenance, "_ready", False)
+    monkeypatch.setattr(maintenance, "_next_cleanup", 0)
+    monkeypatch.setattr(maintenance, "migrate", lambda: calls.append("schema"))
+    monkeypatch.setattr(maintenance, "clean", lambda: calls.append("cleanup"))
+    maintenance.prepare_function()
+    maintenance.prepare_function()
+    assert calls == ["schema", "cleanup"]
+    monkeypatch.setattr(maintenance, "_next_cleanup", 0)
+    maintenance.prepare_function()
+    assert calls == ["schema", "cleanup", "cleanup"]

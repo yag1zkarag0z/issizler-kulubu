@@ -5,6 +5,8 @@ import logging
 import os
 import shutil
 import sqlite3
+import threading
+import time
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
@@ -175,6 +177,28 @@ def clean():
         db.query(Challenge).filter(Challenge.created <= clock - 600).delete()
         db.query(Note).filter(Note.created < clock - 90 * 86400).delete()
         db.query(Suspension).filter(Suspension.until <= clock).delete()
+
+
+_startup_lock = threading.Lock()
+_ready = False
+_next_cleanup = 0.0
+
+
+def prepare_function():
+    """Do not depend on an always-running asyncio task in a serverless worker."""
+    global _ready, _next_cleanup
+    if _ready and time.monotonic() < _next_cleanup:
+        return
+    with _startup_lock:
+        if not _ready:
+            migrate()
+            _ready = True
+        if time.monotonic() >= _next_cleanup:
+            _next_cleanup = time.monotonic() + 3600
+            try:
+                clean()
+            except Exception:
+                log.exception("Süreli kayıtların temizlenmesi başarısız")
 
 
 async def schedule():

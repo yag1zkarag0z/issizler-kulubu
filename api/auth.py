@@ -12,13 +12,14 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.exc import IntegrityError
 
-from . import mail
+from . import mail, maintenance
 from .models import Preference, SessionInfo
 from .models import (
     Verified,
     Challenge,
     Suspension,
     DATA,
+    HOSTED,
     PROD,
     Login,
     Session,
@@ -32,6 +33,12 @@ ISSUER = os.getenv("COGNITO_ISSUER", "").rstrip("/")
 CLIENT = os.getenv("COGNITO_CLIENT_ID", "")
 BUCKET = os.getenv("S3_BUCKET")
 ORIGIN = os.getenv("PUBLIC_URL", "http://127.0.0.1:3000").rstrip("/")
+if HOSTED:
+    # A preview must never redirect a login to the production domain.
+    preview = os.getenv("VERCEL_ENV") == "preview"
+    host = os.getenv("VERCEL_URL" if preview else "VERCEL_PROJECT_PRODUCTION_URL")
+    if preview or not os.getenv("PUBLIC_URL"):
+        ORIGIN = f"https://{host}" if host else ""
 REDIRECT = ORIGIN + "/api/callback"
 COGNITO = bool(DOMAIN and ISSUER and CLIENT)
 hasher = PasswordHasher()
@@ -41,6 +48,8 @@ if PROD and not ORIGIN.startswith("https://"):
 
 
 def database():
+    if HOSTED:
+        maintenance.prepare_function()
     with Session() as db:
         try:
             yield db

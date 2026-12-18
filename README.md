@@ -36,6 +36,10 @@ npm.cmd run build
 
 Yerel varsayılan veritabanı SQLite dosyası `data/forum.db`. Yeni veritabanını örneksiz başlatmak için önce `.env.example` dosyasını `.env` olarak kopyalayın. DEMO=0 mevcut kayıtları temizlemez. Moderatör atamak için `.venv\Scripts\python.exe -m api.mod takma_ad` çalıştırın.
 
+## Vercel Services
+
+GitHub içe aktarımında kök dizini `./`, uygulama türünü **Services** seçin. [Vercel kurulum ve test adımları](docs/vercel.md) ortam değişkenlerini ve iki hizmetin nasıl doğrulanacağını açıklar. Tek alan adında tarayıcı isteklerini `vercel.json` yönlendirir.
+
 ## PostgreSQL ve Neon
 
 - Vercel üzerinden yönetilen Neon için **Storage → issizler-kulubu → Open in Neon** bölümünde Postgres veritabanını doğrulayın. Uygulamanın çalıştığı **FastAPI sunucusuna** gizli ortam değişkeni olarak `DATABASE_URL` tanımlayın. Neon'un havuzlu PostgreSQL bağlantısını TLS seçenekleriyle birlikte kullanın. Bu değer tarayıcıya, Git deposuna veya günlük dosyasına yazılmamalıdır.

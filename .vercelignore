@@ -1,0 +1,13 @@
+.cache/
+.pytest_cache/
+.ruff_cache/
+.venv/
+**/__pycache__/
+data/
+test-results/
+out/
+*.db*
+*.zip
+*.zip.sha256
+*.bundle
+.env*

@@ -20,9 +20,11 @@ from sqlalchemy.orm import declarative_base, sessionmaker
 from sqlalchemy.engine import make_url
 
 load_dotenv()
-PROD = os.getenv("ENVIRONMENT") == "production"
-DATA = Path(os.getenv("DATA_DIR", "data"))
-DATA.mkdir(exist_ok=True, parents=True)
+HOSTED = os.getenv("VERCEL") == "1" and os.getenv("VERCEL_ENV") != "development"
+PROD = HOSTED or os.getenv("ENVIRONMENT") == "production"
+DATA = Path("/tmp/club") if HOSTED else Path(os.getenv("DATA_DIR", "data"))
+if not HOSTED:
+    DATA.mkdir(exist_ok=True, parents=True)
 
 
 def database_url(raw):
@@ -41,6 +43,8 @@ def database_url(raw):
 
 DB = database_url(os.getenv("DATABASE_URL", ""))
 POSTGRES = DB.get_backend_name() == "postgresql"
+if HOSTED and not POSTGRES:
+    raise RuntimeError("Vercel için PostgreSQL DATABASE_URL gerekli.")
 DEMO = not PROD and os.getenv("DEMO", "0" if POSTGRES else "1") == "1"
 options = {}
 if POSTGRES:
