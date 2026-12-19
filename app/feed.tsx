@@ -26,6 +26,7 @@ import {
   Megaphone,
   UserRound,
   ArrowLeft,
+  ArrowUp,
 } from "lucide-react";
 import {
   api,
@@ -564,50 +565,13 @@ const empty: Home = {
   following: [],
   poll: { question: "", options: [], counts: [], choice: null, day: 0 },
 };
-function NextPage({
-  url,
-  offset,
-  loaded,
-}: {
-  url: string;
-  offset: number;
-  loaded: (r: { posts: Post[]; more: boolean }) => void;
-}) {
-  const marker = useRef<HTMLDivElement>(null);
-  const [error, fail] = useState(false);
-  useEffect(() => {
-    if (error) return;
-    let active = true;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry.isIntersecting) return;
-        observer.disconnect();
-        api<{ posts: Post[]; more: boolean }>(url + "&offset=" + offset)
-          .then((r) => {
-            if (active) loaded(r);
-          })
-          .catch(() => {
-            if (active) fail(true);
-          });
-      },
-      { rootMargin: "300px" },
-    );
-    observer.observe(marker.current!);
-    return () => {
-      active = false;
-      observer.disconnect();
-    };
-  }, [url, offset, error]);
-  return (
-    <div ref={marker} className="text-center muted p-4">
-      {error ? (
-        <button onClick={() => fail(false)}>Yeniden dene</button>
-      ) : (
-        "Yükleniyor…"
-      )}
-    </div>
-  );
-}
+type FeedPageData = {
+  posts: Post[];
+  users: User[];
+  more: boolean;
+  latest: number;
+};
+
 export default function FeedPage() {
   const [members, setMembers] = useState<User[]>([]);
   const [home, setHome] = useState(empty),
@@ -621,6 +585,14 @@ export default function FeedPage() {
     [more, setMore] = useState(false),
     [filters, filter] = useState(false),
     [failed, fail] = useState(false);
+  const [loading, setLoading] = useState<"older" | "newer" | null>(null);
+  const [fresh, setFresh] = useState(false);
+  const page = useRef<{
+    through: number;
+    latest: number;
+    offset: number;
+    watch: boolean;
+  } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   function toast(s: string) {
     setNotice(s);
@@ -704,11 +676,21 @@ export default function FeedPage() {
       if (document.hidden || !active || loadedDay === undefined) return;
       if (!signedIn && loadedDay !== localDay()) return refresh();
       try {
+        const current = page.current;
+        const after = current?.watch ? current.latest : undefined;
         const info = await api<{
           uid: number | null;
           alerts: number;
           day: number;
-        }>("pulse");
+          fresh: boolean;
+        }>(after === undefined ? "pulse" : "pulse?after=" + after);
+        if (
+          active &&
+          current &&
+          page.current === current &&
+          current.latest === after
+        )
+          setFresh(info.fresh);
         if (
           active &&
           signedIn &&
@@ -773,9 +755,24 @@ export default function FeedPage() {
     let active = true;
     setBusy(true);
     fail(false);
-    api<{ posts: Post[]; more: boolean; users: User[] }>(url)
+    setFresh(false);
+    setLoading(null);
+    api<FeedPageData>(url)
       .then((v) => {
         if (active) {
+          page.current = {
+            through: v.latest,
+            latest: v.latest,
+            offset: v.posts.length,
+            watch:
+              !feed.scope &&
+              !feed.q &&
+              !feed.topic &&
+              !feed.board &&
+              !feed.author &&
+              !feed.period &&
+              feed.category === -1,
+          };
           setPosts(v.posts);
           setMore(v.more);
           setMembers(v.users);
@@ -789,8 +786,44 @@ export default function FeedPage() {
       });
     return () => {
       active = false;
+      page.current = null;
     };
   }, [url, revision]);
+  async function loadPage(direction: "older" | "newer") {
+    const current = page.current;
+    if (!current || loading || busy) return;
+    const newer = direction === "newer";
+    const params = newer
+      ? "&after=" + current.latest
+      : "&offset=" +
+        (feed.scope === "saved" ? posts.length : current.offset) +
+        (feed.scope === "saved" ? "" : "&through=" + current.through);
+    setLoading(direction);
+    try {
+      const data = await api<Pick<FeedPageData, "posts" | "more">>(
+        url + params,
+      );
+      if (page.current !== current) return;
+      if (newer) {
+        current.latest = data.posts[0]?.id ?? current.latest;
+        setFresh(data.more);
+        if (!data.posts.length) toast("Yeni gönderi yok.");
+      } else {
+        current.offset += data.posts.length;
+        setMore(data.more);
+      }
+      setPosts((prev) => {
+        const seen = new Set(prev.map((post) => post.id));
+        const items = data.posts.filter((post) => !seen.has(post.id));
+        return newer ? [...items, ...prev] : [...prev, ...items];
+      });
+    } catch {
+      if (page.current === current)
+        toast("Gönderiler yüklenemedi. Tekrar dene.");
+    } finally {
+      if (page.current === current) setLoading(null);
+    }
+  }
   const tabs = [
     [
       "popular",
@@ -1014,6 +1047,21 @@ export default function FeedPage() {
               ))}
             </section>
           )}
+          {!failed && !busy && feed.scope !== "saved" && (
+            <button
+              className={fresh ? "feedPage fresh" : "feedPage"}
+              onClick={() => loadPage("newer")}
+              disabled={!!loading}
+              aria-live="polite"
+            >
+              <ArrowUp size={16} />
+              {loading === "newer"
+                ? "Kontrol ediliyor…"
+                : fresh
+                  ? "Yeni gönderiler var · Göster"
+                  : "Yeni gönderileri göster"}
+            </button>
+          )}
           {failed ? (
             <div className="panel empty">
               Akış yüklenemedi.
@@ -1028,16 +1076,17 @@ export default function FeedPage() {
           ) : (
             posts.map((p) => <Card key={p.id} p={p} />)
           )}
-          {more && !busy && (
-            <NextPage
-              key={url + ":" + posts.length}
-              url={url}
-              offset={posts.length}
-              loaded={(v) => {
-                setPosts((prev) => [...prev, ...v.posts]);
-                setMore(v.more);
-              }}
-            />
+          {more && !busy && !failed && (
+            <button
+              className="feedPage"
+              onClick={() => loadPage("older")}
+              disabled={!!loading}
+            >
+              <ChevronDown size={17} />
+              {loading === "older"
+                ? "Yükleniyor…"
+                : "Daha fazla gönderi göster"}
+            </button>
           )}
         </main>
         <Right />

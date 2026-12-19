@@ -104,7 +104,26 @@ try {
   await page.reload();
   await btn("Hesabım").waitFor();
   assert.equal(await page.locator(".welcome").count(), 0);
-  await btn("Hesabım").waitFor();
+  await btn("Sana Özel").waitFor();
+  await btn("Yeni gönderileri göster").waitFor();
+  const cards = page.locator("main article");
+  assert.equal(await cards.count(), 20);
+  const body = "Yeni akış denemesi " + name;
+  const published = await page.request.post("/api/posts", { data: { body } });
+  assert.equal(published.status(), 200);
+  await page.clock.fastForward(61000);
+  await btn("Yeni gönderiler var · Göster").waitFor();
+  assert.equal(await cards.count(), 20);
+  await click("Yeni gönderiler var · Göster");
+  await cards.first().getByText(body, { exact: true }).waitFor();
+  assert.equal(await cards.count(), 21);
+  await click("Daha fazla gönderi göster");
+  await cards.nth(21).waitFor({ state: "attached" });
+  const total = await cards.count();
+  assert.ok(total > 21 && total <= 41);
+  await click("Yeni gönderileri göster");
+  await page.getByText("Yeni gönderi yok.").first().waitFor();
+  assert.equal(await cards.count(), total);
   // A slow profile endpoint must not delay showing our own profile or requesting posts.
   let release;
   const hold = new Promise((resolve) => {

@@ -379,6 +379,58 @@ def test_panel_and_rate_limit():
     assert b.post("/api/posts", json={"body": "sınır"}).status_code == 429
 
 
+def test_timeline_batches_and_new_post_signal():
+    from api.models import Post
+
+    reader, _ = member("batchreader")
+    writer, uid = member("batchwriter")
+    with Session.begin() as db:
+        db.add_all(
+            Post(user=uid, body=f"Akış {i}", base_score=50 if i < 20 else 0)
+            for i in range(23)
+        )
+    path = f"/api/posts?q=batchwriter"
+    first = reader.get(path).json()
+    mark = first["latest"]
+    assert first["more"] and mark > max(p["id"] for p in first["posts"])
+    pulse = f"/api/pulse?after={mark}"
+    assert not reader.get(pulse).json()["fresh"]
+    post(writer, parent=mark, body="Bu bir yorum.")
+    assert not reader.get(pulse).json()["fresh"]
+    with Session.begin() as db:
+        db.add_all(Post(user=uid, body=f"Yeni {i}") for i in range(22))
+    assert reader.get(pulse).json()["fresh"]
+    new = reader.get(path + f"&after={mark}").json()
+    assert new["more"] and len(new["posts"]) == 20
+    rest = reader.get(path + "&after=" + str(new["posts"][0]["id"])).json()
+    assert not rest["more"] and len(rest["posts"]) == 2
+    old = reader.get(path + f"&through={mark}&offset=20").json()
+    assert not old["more"] and len(old["posts"]) == 3
+    assert (
+        len({p["id"] for part in (first, new, rest, old) for p in part["posts"]}) == 45
+    )
+    assert reader.put(f"/api/filters/{uid}?mode=mute").is_success
+    assert not reader.get(pulse).json()["fresh"]
+    assert not reader.get(path + f"&after={mark}").json()["posts"]
+
+
+def test_rolling_post_limit_includes_deleted_posts_and_comments(monkeypatch):
+    from api.models import now
+
+    c, _ = member("postlimit")
+    clock = now()
+    monkeypatch.setattr("api.main.now", lambda: clock)
+    pid = post(c)
+    assert c.post("/api/posts", json={"body": "Bir görüşme yaptım."}).status_code == 409
+    for i in range(6):
+        reply = post(c, parent=pid, body=f"Yanıt {i}")
+        assert c.delete(f"/api/posts/{reply}").is_success
+    clock += 59
+    assert c.post("/api/posts", json={"body": "Sınır"}).status_code == 429
+    clock += 1
+    assert post(c, body="Yeni hak")
+
+
 def test_code_expiry_and_attempts(monkeypatch):
     clock = mail.now()
     monkeypatch.setattr(mail, "now", lambda: clock)

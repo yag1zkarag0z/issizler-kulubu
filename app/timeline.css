@@ -322,6 +322,26 @@ main {
   padding: 18px var(--pad) 11px;
   transition: background-color 0.15s;
 }
+.feedPage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 44px;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 500;
+}
+.feedPage.fresh,
+.feedPage:hover {
+  background: var(--accent-soft);
+}
+.feedPage:disabled {
+  cursor: progress;
+}
 main .card {
   cursor: pointer;
 }

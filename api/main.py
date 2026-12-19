@@ -356,18 +356,35 @@ def day():
     return (now() + 10800) // 86400
 
 
-@app.get("/api/pulse")
-def pulse(db=DB, u=OPTIONAL):
-    return dict(
-        uid=u.id if u else None,
-        day=day(),
-        alerts=db.query(Note)
-        .filter_by(user=u.id, dm=False, seen=False)
-        .filter(Note.sender.not_in(excluded(u)))
-        .count()
-        if u
-        else 0,
+def timeline(db, u):
+    return db.query(Post).filter(
+        Post.hidden == False,
+        Post.user != None,
+        Post.parent == None,
+        or_(Post.anon == True, Post.user.not_in(excluded(u))),
     )
+
+
+@app.get("/api/pulse")
+def pulse(after: int | None = None, db=DB, u=OPTIONAL):
+    if not u:
+        return dict(uid=None, day=day(), alerts=0, fresh=False)
+    fresh = (
+        timeline(db, u).filter(Post.id > after).exists()
+        if after is not None
+        else literal(False)
+    )
+    alerts, fresh = (
+        db.query(func.count(Note.id), fresh)
+        .filter(
+            Note.user == u.id,
+            Note.dm == False,
+            Note.seen == False,
+            Note.sender.not_in(excluded(u)),
+        )
+        .one()
+    )
+    return dict(uid=u.id, day=day(), alerts=alerts, fresh=fresh)
 
 
 @app.get("/api/home")
@@ -484,12 +501,16 @@ def feed(
     author: int = 0,
     period: int = 0,
     offset: int = 0,
+    after: int | None = None,
+    through: int | None = None,
     db=DB,
     u=OPTIONAL,
 ):
-    query = db.query(Post).filter_by(hidden=False).filter(Post.user != None)
     if author and scope == "comments":
-        query = query.filter(
+        query = db.query(Post).filter(
+            Post.hidden == False,
+            Post.user != None,
+            or_(Post.anon == True, Post.user.not_in(excluded(u))),
             Post.parent != None,
             Post.root.in_(
                 select(Post.id)
@@ -501,7 +522,7 @@ def feed(
             ),
         )
     else:
-        query = query.filter_by(parent=None)
+        query = timeline(db, u)
     if board:
         query = query.filter(Post.id.in_(select(Board.post).where(Board.kind == board)))
         if board in daily.QUESTIONS:
@@ -511,7 +532,6 @@ def feed(
                 Post.created >= daily.midnight(start),
                 Post.created < daily.midnight(end),
             )
-    query = query.filter(or_(Post.anon == True, Post.user.not_in(excluded(u))))
     if category >= 0:
         query = query.filter_by(category=category)
     if period > 0:
@@ -570,6 +590,16 @@ def feed(
                 ),
             )
         )
+    # Read only new matches. Fetch the oldest unseen batch first to avoid gaps.
+    if after is not None:
+        batch = query.filter(Post.id > after).order_by(Post.id).limit(21).all()
+        return dict(
+            posts=render(db, batch[:20][::-1], u),
+            more=len(batch) > 20,
+            users=users,
+        )
+    if through is not None:
+        query = query.filter(Post.id <= through)
     score = Post.base_score + func.coalesce(
         select(func.sum(Reaction.vote))
         .where(Reaction.post == Post.id)
@@ -598,6 +628,13 @@ def feed(
         ) / (1 + (now() - Post.created) / 43200.0)
     if sort == "rising":
         score = (score + 1) / (1 + (now() - Post.created) / 3600.0)
+    # The first ranked page may not include the newest visible post.
+    snapshot = not author and not offset and through is None and scope != "saved"
+    if snapshot:
+        newest = (
+            query.with_entities(func.max(Post.id)).correlate(None).scalar_subquery()
+        )
+        query = query.add_columns(newest)
     if sort != "new":
         query = query.order_by(score.desc())
     posts = (
@@ -606,8 +643,12 @@ def feed(
         .limit(21)
         .all()
     )
+    latest = 0
+    if snapshot and posts:
+        latest = posts[0][1]
+        posts = [row[0] for row in posts]
     items = render(db, posts[:20], u)
-    return dict(posts=items, more=len(posts) > 20, users=users)
+    return dict(posts=items, more=len(posts) > 20, users=users, latest=latest)
 
 
 @app.get("/api/posts/{pid}")
@@ -667,15 +708,7 @@ def create(data: Content, db=DB, u=ME):
         or len(set(re.findall(r"@[a-z0-9_.]{3,24}", data.body.lower()))) > 6
     ):
         raise HTTPException(422, "Bu gönderi spam filtresine takıldı.")
-    if (
-        db.query(Post.id)
-        .filter(Post.user == u.id, Post.created > now() - 60)
-        .offset(6)
-        .first()
-    ):
-        raise HTTPException(
-            429, "Bir dakikada en fazla 7 gönderi veya yorum paylaşabilirsin."
-        )
+    protection.reserve_post(db, u.id, now())
     if data.duration and not data.poll:
         raise HTTPException(422, "Süre yalnızca anketler için seçilebilir.")
     if data.board:

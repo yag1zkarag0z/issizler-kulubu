@@ -11,7 +11,38 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from . import maintenance
-from .models import DB, HOSTED, POSTGRES, RequestBucket, Session
+from .models import DB, HOSTED, POSTGRES, RequestBucket, Session, User
+
+
+def reserve_post(db, uid, clock):
+    # Seven sliding slots shared by posts and replies. The reservation commits
+    # with the post, so validation failures are free and deletions don't reset it.
+    if POSTGRES:
+        db.query(User.id).filter_by(id=uid).with_for_update().one()
+    keys = [f"post:{uid}:{i}" for i in range(7)]
+    used = {
+        key
+        for (key,) in db.query(RequestBucket.key).filter(
+            RequestBucket.key.in_(keys), RequestBucket.expires > clock
+        )
+    }
+    insert = pg_insert if POSTGRES else sqlite_insert
+    for key in keys:
+        if key in used:
+            continue
+        reserve = insert(RequestBucket).values(key=key, attempts=1, expires=clock + 60)
+        if db.scalar(
+            reserve.on_conflict_do_update(
+                index_elements=[RequestBucket.key],
+                set_={"expires": clock + 60},
+                where=RequestBucket.expires <= clock,
+            ).returning(RequestBucket.key)
+        ):
+            return
+    raise HTTPException(
+        429, "Bir dakikada en fazla 7 gönderi veya yorum paylaşabilirsin."
+    )
+
 
 SITE_KEY = os.getenv("TURNSTILE_SITE_KEY", "").strip()
 SECRET = os.getenv("TURNSTILE_SECRET_KEY", "").strip()
