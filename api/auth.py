@@ -491,6 +491,7 @@ def remove_account(response: Response, db=DB, u=ME):
     for item in db.query(Post).filter_by(user=u.id).order_by(Post.id.desc()).all():
         erase_post(db, item)
     remove_image(u.avatar)
+    protection.clear_post_slots(db, u.id)
     db.delete(u)
     response.delete_cookie("ik_session")
     response.delete_cookie("ik_appeal", path="/api/appeal")

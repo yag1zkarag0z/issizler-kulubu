@@ -14,12 +14,20 @@ from . import maintenance
 from .models import DB, HOSTED, POSTGRES, RequestBucket, Session, User
 
 
+def post_slots(uid):
+    return [f"post:{uid}:{i}" for i in range(7)]
+
+
+def clear_post_slots(db, uid):
+    db.query(RequestBucket).filter(RequestBucket.key.in_(post_slots(uid))).delete()
+
+
 def reserve_post(db, uid, clock):
     # Seven sliding slots shared by posts and replies. The reservation commits
     # with the post, so validation failures are free and deletions don't reset it.
     if POSTGRES:
         db.query(User.id).filter_by(id=uid).with_for_update().one()
-    keys = [f"post:{uid}:{i}" for i in range(7)]
+    keys = post_slots(uid)
     used = {
         key
         for (key,) in db.query(RequestBucket.key).filter(

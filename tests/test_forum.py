@@ -415,9 +415,10 @@ def test_timeline_batches_and_new_post_signal():
 
 
 def test_rolling_post_limit_includes_deleted_posts_and_comments(monkeypatch):
-    from api.models import now
+    from api.models import RequestBucket, now
+    from api.protection import post_slots
 
-    c, _ = member("postlimit")
+    c, uid = member("postlimit")
     clock = now()
     monkeypatch.setattr("api.main.now", lambda: clock)
     pid = post(c)
@@ -429,6 +430,13 @@ def test_rolling_post_limit_includes_deleted_posts_and_comments(monkeypatch):
     assert c.post("/api/posts", json={"body": "Sınır"}).status_code == 429
     clock += 1
     assert post(c, body="Yeni hak")
+    assert c.delete("/api/account").is_success
+    with Session() as db:
+        assert (
+            not db.query(RequestBucket)
+            .filter(RequestBucket.key.in_(post_slots(uid)))
+            .first()
+        )
 
 
 def test_code_expiry_and_attempts(monkeypatch):
