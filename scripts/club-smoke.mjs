@@ -105,7 +105,27 @@ try {
   await btn("Hesabım").waitFor();
   assert.equal(await page.locator(".welcome").count(), 0);
   await btn("Hesabım").waitFor();
+  // A slow profile endpoint must not delay showing our own profile or requesting posts.
+  let release;
+  const hold = new Promise((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    "**/api/users/*",
+    async (route) => {
+      await hold;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const started = page.waitForRequest((r) => r.url().includes("author="));
   await click("Profilim");
+  try {
+    await modal.getByRole("heading", { name, exact: true }).waitFor();
+    await started;
+  } finally {
+    release();
+  }
   await click("Sayaç ve rozetler");
   await fill("start", "2025-01-15");
   await fill("interviews", "12");

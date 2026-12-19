@@ -5,15 +5,6 @@ from sqlalchemy import Date, cast, func, or_, case
 
 from .models import Board, Career, Post, Preference, User
 
-PLACEHOLDERS = (
-    "Bugün kaç ilana başvurdun?",
-    "Yine dönüş yapmadılar mı?",
-    "Bugün içini dökmek ister misin?",
-    "İş ararken bugün ne yaşadın?",
-    "Son mülakatın nasıl geçti?",
-    "Bu hafta seni ne umutlandırdı?",
-    "İş arayan birine bugün ne önerirsin?",
-)
 QUESTIONS = {
     "discussion": (
         "Maaş aralığı yazmayan bir ilana başvuruyor musun?",
@@ -103,7 +94,6 @@ def summary(db, d):
         .first()
     )
     return dict(
-        placeholder=PLACEHOLDERS[d % len(PLACEHOLDERS)],
         jobs=jobs,
         average=round(avg) if count >= 5 and avg is not None else None,
         rejection=dict(

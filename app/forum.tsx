@@ -591,17 +591,22 @@ function Edit({ u }: { u: User }) {
           open({ type: "user", id: u.id });
         }}
       >
-        <div className="flex gap-2 flex-wrap">
-          {Array.from({ length: 12 }, (_, i) => String(i + 1)).map((s) => (
-            <button
-              key={s}
-              className={"pick " + (s === avatar ? "chosen" : "")}
-              type="button"
-              onClick={() => choose(s)}
-            >
-              <Avatar user={{ avatar: s }} size={40} />
-            </button>
-          ))}
+        <div className="stack">
+          <span>Profil rengi</span>
+          <div className="flex gap-2 flex-wrap">
+            {Array.from({ length: 12 }, (_, i) => String(i + 1)).map((s) => (
+              <button
+                key={s}
+                className={"pick " + (s === avatar ? "chosen" : "")}
+                type="button"
+                aria-label={"Profil rengi " + s}
+                aria-pressed={s === avatar}
+                onClick={() => choose(s)}
+              >
+                <Avatar user={{ avatar: s, name: u.name }} size={40} />
+              </button>
+            ))}
+          </div>
         </div>
         <label>
           Takma ad
@@ -644,13 +649,19 @@ function Edit({ u }: { u: User }) {
 }
 function Profile({ id }: { id: Popup["id"] }) {
   const { revision, home, secure, open, refresh, toast } = useClub();
-  const user = useData<User>("users/" + id, revision);
+  const profile = useData<User>("users/" + id, revision);
+  const self =
+    home.me && (home.me.id === id || "@" + home.me.name === id)
+      ? home.me
+      : undefined;
+  const user = profile ?? self;
+  const author = typeof id === "number" ? id : user?.id;
   const [scope, tab] = useState("posts"),
     [page, flip] = useState(0);
   const data = useData<{ posts: Post[]; more: boolean }>(
-    user
+    author
       ? "posts?sort=new&author=" +
-          user.id +
+          author +
           "&scope=" +
           scope +
           "&offset=" +
@@ -661,7 +672,15 @@ function Profile({ id }: { id: Popup["id"] }) {
   if (!user)
     return (
       <Modal title="Profil">
-        <p>Kullanıcı bilgisi bekleniyor…</p>
+        <div
+          className="profileSkeleton"
+          role="status"
+          aria-label="Profil yükleniyor"
+        >
+          <i />
+          <span />
+          <span />
+        </div>
       </Modal>
     );
   const mine = user.id === home.me?.id,
@@ -778,7 +797,21 @@ function Profile({ id }: { id: Popup["id"] }) {
       {data?.posts.map((p) => (
         <Card p={p} key={p.id} />
       ))}
-      {!data?.posts.length && <p className="muted">Henüz paylaşım yok.</p>}
+      {!data && (
+        <div
+          className="postSkeleton"
+          role="status"
+          aria-label="Gönderiler yükleniyor"
+        >
+          <span />
+          <span />
+        </div>
+      )}
+      {data && !data.posts.length && (
+        <p className="muted">
+          {scope === "comments" ? "Henüz yorum yok." : "Henüz paylaşım yok."}
+        </p>
+      )}
       <Pager page={page} set={flip} more={!!data?.more} />
     </Modal>
   );
@@ -1286,16 +1319,6 @@ export function Overlays({ p, children }: { p: Popup; children: ReactNode }) {
                 giriş kodu gönderme.
               </p>
             )}
-            <small>
-              Avatarlar ·{" "}
-              <a href="https://www.dicebear.com/styles/micah/">
-                Micah Lanier / DiceBear
-              </a>{" "}
-              · Renk ve stil uyarlaması ·{" "}
-              <a href="https://creativecommons.org/licenses/by/4.0/">
-                CC BY 4.0
-              </a>
-            </small>
           </div>
         </Modal>
       );

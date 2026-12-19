@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Settings2, TrendingUp, ArrowUpRight } from "lucide-react";
+import { Settings2, ArrowUpRight } from "lucide-react";
 import { useClub } from "./shared";
 
 export function Trends() {
@@ -9,9 +9,7 @@ export function Trends() {
   return (
     <section className="panel trends">
       <div className="trendHeader">
-        <h2>
-          <TrendingUp size={21} /> İşsizlik Gündemi
-        </h2>
+        <h2>İşsizlik gündemi</h2>
         <button
           className="icon"
           aria-label="Gündem ayarları"
@@ -79,22 +77,38 @@ export function Trends() {
             go({ q: title, topic: title, city, period: 7, sort: "new" })
           }
         >
+          <span className="rank">{String(i + 1).padStart(2, "0")}</span>
           <span>
-            <small>
-              {i + 1} ·{" "}
-              {home.me && personal ? "Senin için gündemde" : "Kulüpte gündemde"}
-            </small>
             <b>{title}</b>
             <small>{count.toLocaleString("tr-TR")} gönderi</small>
           </span>
           <ArrowUpRight size={16} />
         </button>
       ))}
-      {!trends.length && (
-        <p className="muted">
-          {city ? "Bu şehir için henüz gündem yok." : "Henüz gündem yok."}
-        </p>
-      )}
+      {!trends.length &&
+        (city ? (
+          <p className="muted">Bu şehir için henüz gündem yok.</p>
+        ) : (
+          <>
+            <small>Konulara göz at</small>
+            {(
+              [
+                "İş arama süreci",
+                "Mülakat deneyimleri",
+                "CV değerlendirme",
+              ] as const
+            ).map((name, i) => (
+              <button
+                key={name}
+                className="topicLink"
+                onClick={() => go({ category: i + 1 })}
+              >
+                {name}
+                <ArrowUpRight size={15} />
+              </button>
+            ))}
+          </>
+        ))}
     </section>
   );
 }

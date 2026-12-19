@@ -50,8 +50,8 @@ POSTS = [
         12,
         32,
         128,
-        "6 ay sonra sonunda iş buldum! 🎉",
-        "147 başvuru, 23 mülakat, sayısız ret maili… Bugün sonunda o beklediğim telefonu aldım. Bu süreçte burada yazdıklarınızı okumak bana çok iyi geldi. Darısı hepinizin başına! 🧡",
+        "6 ay sonra sonunda iş buldum!",
+        "147 başvuru, 23 mülakat, sayısız ret maili… Bugün sonunda o beklediğim telefonu aldım. Bu süreçte burada yazdıklarınızı okumak bana çok iyi geldi. Darısı hepinizin başına!",
     ),
     (
         1,
@@ -153,7 +153,7 @@ POSTS = [
 REPLIES = [
     [
         "Çok sevindim, tebrikler! İlk günün nasıl geçtiğini de yaz lütfen.",
-        "Darısı hepimizin başına 🧡",
+        "Darısı hepimizin başına",
         "Bunu bugün okumaya ihtiyacım vardı.",
         "Tebrikler! En çok hangi başvuru kanalı işe yaradı?",
         "Doğrudan şirketin kariyer sayfasından başvurmuştum.",
@@ -163,7 +163,7 @@ REPLIES = [
     [
         "İlandaki iki ihtiyacı seçip daha önce onları nasıl çözdüğümü anlatıyorum.",
         "Somut bir proje örneği çok işe yarıyor.",
-        "Ben de bir keresinde 'bunu siz söyleyin' dedim 😅",
+        "Ben de bir keresinde 'bunu siz söyleyin' dedim",
         "Prova yapıp kendi sesini dinlemek iyi gelebilir.",
         "Teşekkürler, bir sonraki görüşmede deneyeceğim.",
     ],
@@ -234,10 +234,10 @@ DIARY = [
         0,
         5,
         214,
-        "İşsizliğimin 87. günü. Sabah 9’da bilgisayarın başına geçip akşam 6’ya kadar iş arıyorum. Sanırım tam zamanlı işim iş aramak oldu. 🫠\n\n#İşsizlikGünlüğü",
+        "İşsizliğimin 87. günü. Sabah 9’da bilgisayarın başına geçip akşam 6’ya kadar iş arıyorum. Sanırım tam zamanlı işim iş aramak oldu.\n\n#İşsizlikGünlüğü",
         [
             "Öğle molasında da ilanlara bakıyorum, o kadar mesaimiz var.",
-            "En azından cuma günü kendine erken çıkış ver 😅",
+            "En azından cuma günü kendine erken çıkış ver",
             "Sabah iki saat ayırıp sonra yürüyüşe çıkıyorum. Biraz iyi geldi.",
             "Yıllık izin hakkımız ne zaman başlıyor?",
             "Aynı durumdayım. Yalnız değilsin.",
@@ -262,10 +262,10 @@ DIARY = [
         2,
         37,
         150,
-        "Bugün 4 ay sonra ilk defa mülakata çağrıldım. Daha işi almadım ama annem şimdiden akşama en sevdiğim yemeği yapıyormuş. 🥹 #Mülakat",
+        "Bugün 4 ay sonra ilk defa mülakata çağrıldım. Daha işi almadım ama annem şimdiden akşama en sevdiğim yemeği yapıyormuş. #Mülakat",
         [
             "Annenin heyecanı çok tatlı. Bol şans!",
-            "Haberlerini bekliyoruz 🤞",
+            "Haberlerini bekliyoruz",
             "Hadi bakalım, kolay gelsin!",
         ],
     ),
@@ -298,7 +298,7 @@ DIARY = [
         0,
         190,
         49,
-        "Kütüphanede iş arayanlar burada mı? Bu hafta Ankara’da birlikte çalışmak isteyen varsa yazsın ☕ #İşsizlikGünlüğü #İşArıyorum",
+        "Kütüphanede iş arayanlar burada mı? Bu hafta Ankara’da birlikte çalışmak isteyen varsa yazsın #İşsizlikGünlüğü #İşArıyorum",
         [],
     ),
     (
@@ -342,7 +342,14 @@ def seed_diary():
         ):
             if user.seeking == "3-6 ay":
                 user.seeking = duration
-        if db.query(Post).filter_by(user=users[2].id, body=DIARY[0][4]).first():
+        if (
+            db.query(Post)
+            .filter(
+                Post.user == users[2].id,
+                Post.body.startswith(DIARY[0][4].split(".")[0] + "."),
+            )
+            .first()
+        ):
             return
         for a, c, age, score, body, replies in DIARY:
             created = now() - age * 60

@@ -1,14 +1,14 @@
 @import "tailwindcss";
 :root {
-  --bg: #fafafc;
+  --bg: #fafafb;
   --paper: #fff;
-  --ink: #201e29;
-  --text: #444250;
-  --muted: #6b687a;
+  --ink: #1c1b21;
+  --text: #45454f;
+  --muted: #676773;
   --quiet: #827e91;
-  --line: #e7e5ed;
-  --soft: #f2f1f7;
-  --brand: #7040d8;
+  --line: #e7e7ec;
+  --soft: #f3f3f6;
+  --brand: #6841c7;
   --brand-hover: #6033c0;
   --accent: var(--brand);
   --accent-soft: #f0ebff;
@@ -20,14 +20,14 @@
   color-scheme: light;
 }
 [data-theme="dark"] {
-  --bg: #18171d;
-  --paper: #201f27;
+  --bg: #121215;
+  --paper: #19191e;
   --ink: #f6f4fc;
   --text: #dedbe9;
   --muted: #b1adbf;
   --quiet: #9893aa;
-  --line: #373541;
-  --soft: #2b2936;
+  --line: #303038;
+  --soft: #25252d;
   --brand-hover: #8052df;
   --accent-soft: #392c55;
   --accent: #c6aeff;
@@ -142,9 +142,9 @@ small {
 .brand {
   display: flex;
   align-items: center;
-  font-size: 23px;
-  letter-spacing: -0.055em;
-  font-weight: 795;
+  font-size: 20px;
+  letter-spacing: -0.042em;
+  font-weight: 730;
   gap: 9px;
   white-space: nowrap;
 }
@@ -449,6 +449,13 @@ main {
   border-radius: 50%;
   object-fit: cover;
 }
+.monogram {
+  display: inline-grid;
+  place-items: center;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+}
 .blank {
   display: grid;
   place-items: center;
@@ -528,7 +535,10 @@ time {
   height: 18px;
   stroke-width: 1.95;
 }
-.empty {
+main .panel.empty {
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
   padding: 60px 20px;
   text-align: center;
   color: var(--muted);

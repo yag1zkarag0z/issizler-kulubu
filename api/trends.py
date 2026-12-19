@@ -103,12 +103,16 @@ def matching(db, topic, city):
     return [row.id for row, tags in candidates(db, city) if key in tags]
 
 
-def rank(db, viewer=None, city="", exclude=()):
+def rank(db, viewer=None, city="", exclude=(), *, following=None):
     clock = now()
     followed = set()
     interests = set()
     if viewer:
-        followed = {f.target for f in db.query(Follow.target).filter_by(user=viewer.id)}
+        followed = (
+            set(following)
+            if following is not None
+            else {f.target for f in db.query(Follow.target).filter_by(user=viewer.id)}
+        )
         interests = {
             p.category
             for p in db.query(Post.category)

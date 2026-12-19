@@ -374,19 +374,63 @@ def pulse(db=DB, u=OPTIONAL):
 def home(city: str = "", personal: bool = True, db=DB, u=OPTIONAL):
     d = day()
     poll = POLLS[d % len(POLLS)]
-    choice = db.get(Ballot, (u.id, d)) if u else None
+    uid = u.id if u else -1
     counts = dict(
         db.query(Ballot.choice, func.count())
         .filter_by(day=d)
         .group_by(Ballot.choice)
         .all()
     )
-    trends = trending.rank(db, u if personal else None, city, exclude=excluded(u))
-    people = db.query(User).filter_by(banned=False)
-    pref = db.get(Preference, u.id) if u else None
+    following = (
+        [target for (target,) in db.query(Follow.target).filter_by(user=uid)]
+        if u
+        else []
+    )
+    trends = trending.rank(
+        db, u if personal else None, city, exclude=excluded(u), following=following
+    )
+
+    # Combine the one-row site and viewer data with independent scalar counts.
+    members = select(func.count()).select_from(User).where(User.banned.is_(False))
+    posts = (
+        select(func.count())
+        .select_from(Post)
+        .where(Post.hidden.is_(False), Post.parent.is_(None), Post.user.is_not(None))
+    )
+    alerts = (
+        select(func.count())
+        .select_from(Note)
+        .where(
+            Note.user == uid,
+            Note.dm.is_(False),
+            Note.seen.is_(False),
+            Note.sender.not_in(excluded(u)),
+        )
+        .scalar_subquery()
+        if u
+        else literal(0)
+    )
+    site, welcome, career, choice, unread, total, n_posts, active = (
+        db.query(
+            SiteSettings,
+            Preference.welcome,
+            Career,
+            Ballot.choice,
+            alerts,
+            members.scalar_subquery(),
+            posts.scalar_subquery(),
+            members.where(User.active > now() - 300).scalar_subquery(),
+        )
+        .select_from(SiteSettings)
+        .outerjoin(Preference, Preference.user == uid)
+        .outerjoin(Career, Career.user == uid)
+        .outerjoin(Ballot, and_(Ballot.user == uid, Ballot.day == d))
+        .filter(SiteSettings.id == 1)
+        .one()
+    )
     return dict(
-        me={**person(u), **career_info(db.get(Career, u.id), True)} if u else None,
-        site=db.get(SiteSettings, 1).public(),
+        me={**person(u), **career_info(career, True)} if u else None,
+        site=site.public(),
         contact=os.getenv("CONTACT_EMAIL", ""),
         backupDays=maintenance.DAYS,
         operator=os.getenv("SITE_OPERATOR", ""),
@@ -394,36 +438,22 @@ def home(city: str = "", personal: bool = True, db=DB, u=OPTIONAL):
         google=GOOGLE,
         turnstileKey=protection.SITE_KEY,
         emailAvailable=mail.configured(),
-        welcome=bool(pref and pref.welcome),
+        welcome=bool(welcome),
         localPassword=bool(u and u.password),
         personal=personal,
         city=city.strip()[:50],
         demo=DEMO,
         cognito=COGNITO,
-        following=[f.target for f in db.query(Follow).filter_by(user=u.id)]
-        if u
-        else [],
-        alerts=db.query(Note)
-        .filter_by(user=u.id, dm=False, seen=False)
-        .filter(Note.sender.not_in(excluded(u)))
-        .count()
-        if u
-        else 0,
+        following=following,
+        alerts=unread,
         club=daily.summary(db, d),
-        stats=[
-            people.count(),
-            db.query(Post)
-            .filter_by(hidden=False, parent=None)
-            .filter(Post.user != None)
-            .count(),
-            people.filter(User.active > now() - 300).count(),
-        ],
+        stats=[total, n_posts, active],
         trends=[list(t) for t in trends],
         poll=dict(
             day=d,
             question=poll[0],
             options=poll[1:],
-            choice=choice.choice if choice else None,
+            choice=choice,
             counts=[counts.get(i, 0) for i in range(len(poll) - 1)],
         ),
     )
@@ -934,38 +964,49 @@ def moderate(rid: int, action: str, db=DB, u=Depends(moderator)):
 
 @app.get("/api/users/{uid}")
 def profile(uid: str, db=DB, u=OPTIONAL):
-    target = need(
-        db.query(User)
-        .filter(
-            User.name == uid[1:]
-            if uid.startswith("@")
-            else User.id == int(uid)
-            if uid.isdigit()
-            else False
-        )
-        .first()
+    # Fetch visibility settings, counters and the viewer's filter in one round trip.
+    condition = (
+        User.name == uid[1:]
+        if uid.startswith("@")
+        else User.id == int(uid)
+        if uid.isascii() and uid.isdigit() and len(uid) <= 10
+        else False
     )
-    if u and blocked(db, u.id, target.id):
-        raise HTTPException(404, "Profil görüntülenemiyor.")
-    pref = db.get(Filter, (u.id, target.id)) if u else None
+    followers = (
+        select(func.count())
+        .select_from(Follow)
+        .where(Follow.target == User.id)
+        .scalar_subquery()
+    )
+    following = (
+        select(func.count())
+        .select_from(Follow)
+        .where(Follow.user == User.id)
+        .scalar_subquery()
+    )
+    query = (
+        db.query(User, Preference, Career, Filter.mode, followers, following)
+        .outerjoin(Preference, Preference.user == User.id)
+        .outerjoin(Career, Career.user == User.id)
+        .outerjoin(
+            Filter, and_(Filter.user == (u.id if u else -1), Filter.target == User.id)
+        )
+        .filter(condition)
+    )
+    if u:
+        query = query.filter(User.id.not_in(excluded(u, blocks_only=True)))
+    target, settings, career, mode, n_followers, n_following = need(query.one_or_none())
     mine = bool(u and target.id == u.id)
-    settings = db.get(Preference, target.id)
     show_network = mine or not settings or settings.network
     return dict(
-        muted=bool(pref and pref.mode == "mute"),
+        muted=mode == "mute",
         **(
-            career_info(db.get(Career, target.id), mine)
-            if mine or not settings or settings.career
-            else {}
+            career_info(career, mine) if mine or not settings or settings.career else {}
         ),
         **person(target, None if mine else settings),
         network=show_network,
-        followers=db.query(Follow).filter_by(target=target.id).count()
-        if show_network
-        else None,
-        following=db.query(Follow).filter_by(user=target.id).count()
-        if show_network
-        else None,
+        followers=n_followers if show_network else None,
+        following=n_following if show_network else None,
     )
 
 

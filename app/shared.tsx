@@ -20,7 +20,7 @@ import {
   Globe2,
   CodeXml,
   HeartHandshake,
-  PartyPopper,
+  CircleCheck,
   UserRound,
   X,
 } from "lucide-react";
@@ -38,7 +38,7 @@ export const cats = [
   ["Yurt Dışında Kariyer", Globe2, "#1894a9"],
   ["Birlikte Proje Geliştirme", CodeXml, "#5165c7"],
   ["Dertleşme", HeartHandshake, "#d54d7b"],
-  ["İş Buldum!", PartyPopper, "#148457"],
+  ["İş Buldum", CircleCheck, "#148457"],
 ] as const;
 export type User = {
   network?: boolean;
@@ -123,7 +123,6 @@ export type Home = {
   cognito: boolean;
   stats: number[];
   club?: {
-    placeholder: string;
     discussion: { text: string; period: number };
     interview: { text: string; period: number };
     rejection: { id: number; text: string } | null;
@@ -237,29 +236,49 @@ export function ago(time: number) {
         ? Math.floor(mins / 60) + " sa önce"
         : Math.floor(mins / 1440) + " gün önce";
 }
+const tones = [
+  "#6347ab",
+  "#3e617b",
+  "#416b60",
+  "#916039",
+  "#55556f",
+  "#904f64",
+  "#3a686e",
+  "#694d79",
+  "#49576d",
+  "#855244",
+  "#455f8e",
+  "#5f6742",
+];
 export function Avatar({
   user,
   size = 36,
 }: {
-  user?: Pick<User, "avatar"> | null;
+  user?: (Pick<User, "avatar"> & { name?: string }) | null;
   size?: number;
 }) {
-  return user ? (
-    <img
-      alt=""
-      className="avatar"
-      width={size}
-      height={size}
-      style={{ width: size, height: size }}
-      src={
-        "/avatars/" +
-        (user.avatar.endsWith(".webp") ? "1" : user.avatar) +
-        ".svg"
-      }
-    />
-  ) : (
-    <span className="avatar blank" style={{ width: size, height: size }}>
-      <UserRound size={18} />
+  const name = user?.name?.trim() ?? "";
+  const initial =
+    name && !/^uye_[0-9a-f]{10}$/.test(name)
+      ? name
+          .replace(/^[_\.]+/, "")
+          .charAt(0)
+          .toLocaleUpperCase("tr-TR")
+      : "";
+  const color = tones[Number(user?.avatar) - 1] ?? tones[0];
+  return (
+    <span
+      aria-hidden="true"
+      className="avatar monogram"
+      style={{
+        width: size,
+        height: size,
+        fontSize: Math.round(size * 0.39),
+        backgroundColor: user ? color : "var(--soft)",
+        color: user ? "white" : "var(--muted)",
+      }}
+    >
+      {initial || <UserRound size={Math.round(size * 0.52)} />}
     </span>
   );
 }

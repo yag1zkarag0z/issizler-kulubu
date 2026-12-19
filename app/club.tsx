@@ -2,7 +2,7 @@ import { useDraft } from "./drafts";
 import { useState } from "react";
 import {
   CalendarDays,
-  PartyPopper,
+  CircleCheck,
   ArrowRight,
   Star,
   LockKeyhole,
@@ -14,7 +14,7 @@ import { api, Form, Modal, useClub, User, Post } from "./shared";
 import { Trap } from "./access";
 
 export const boards = {
-  discussion: "Günün Tartışması",
+  discussion: "Günün sorusu",
   interview: "Haftanın Mülakat Sorusu",
   confession: "İşsizler İtiraf Ediyor",
   rejection: "Ret maili duvarı",
@@ -71,7 +71,7 @@ export function Counter({ user, mine }: { user: User; mine: boolean }) {
       data-found={!!user.employed && !user.workingOnEntry}
     >
       <div className="counterTitle">
-        {user.employed ? <PartyPopper /> : <CalendarDays />}
+        {user.employed ? <CircleCheck /> : <CalendarDays />}
         <div>
           <strong>
             {user.employed
@@ -242,9 +242,7 @@ export function BoardHeader({
       {board === "interview" || board === "discussion" ? (
         <h2>{home.club?.[board].text}</h2>
       ) : board === "confession" ? (
-        <p>
-          İçinde kalanları isim vermeden anlat. Tüm itiraflar anonim paylaşılır.
-        </p>
+        <p>Bu bölümde kullanıcı adın görünmez.</p>
       ) : (
         <div>
           {review ? <Building2 /> : <MailOpen />}

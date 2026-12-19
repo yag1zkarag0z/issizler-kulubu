@@ -1,12 +1,11 @@
 import {
-  Activity,
   ArrowUpRight,
   ChevronRight,
   MessagesSquare,
   MailOpen,
   BriefcaseBusiness,
-  PartyPopper,
-  VenetianMask,
+  CircleCheck,
+  EyeOff,
   X,
 } from "lucide-react";
 import { useState } from "react";
@@ -19,10 +18,7 @@ export function Pulse() {
   if (!club) return null;
   return (
     <section className="panel clubPulse">
-      <h2>
-        <Activity size={20} />
-        Kulübün Nabzı
-      </h2>
+      <h2>Topluluk</h2>
       <dl>
         <div>
           <dt>Üye</dt>
@@ -39,18 +35,15 @@ export function Pulse() {
           <dt>Bu hafta iş bulan</dt>
           <dd>{club.jobs}</dd>
         </div>
-        <div>
-          <dt>Ort. işsizlik süresi</dt>
-          <dd>{club.average == null ? "—" : club.average + " gün"}</dd>
-        </div>
+        {club.average != null && (
+          <div>
+            <dt>Ort. iş arama süresi</dt>
+            <dd>{club.average} gün</dd>
+          </div>
+        )}
       </dl>
-      <small>
-        {club.average == null
-          ? "Ortalama için en az 5 açık sayaç gerekiyor."
-          : "Süre ve iş bulma verileri açık profillerden."}
-      </small>
       <button onClick={() => go({ category: 12, sort: "new" })}>
-        <PartyPopper size={17} /> İş Buldum Duvarı <ChevronRight size={16} />
+        <CircleCheck size={17} /> İş bulanlar <ChevronRight size={16} />
       </button>
     </section>
   );
@@ -62,9 +55,8 @@ export function DailyLink() {
   return (
     <div className="dailyLink">
       <button onClick={() => go({ board: "discussion", sort: "new" })}>
-        <MessagesSquare size={18} />
         <span>
-          <strong>Günün Tartışması</strong>
+          <strong>Günün sorusu</strong>
           {home.club.discussion.text}
         </span>
       </button>
@@ -72,7 +64,7 @@ export function DailyLink() {
         onClick={() => open({ type: "daily" })}
         aria-label="Bugün kulüpte"
       >
-        Tümü <ChevronRight size={15} />
+        Diğerleri <ChevronRight size={15} />
       </button>
     </div>
   );
@@ -108,21 +100,21 @@ export function Daily() {
             <strong>Bugünün Ret Maili</strong>
             {club?.rejection
               ? "“" + club.rejection.text + "”"
-              : "Bugün duvar boş. İlk ret mailini anonim paylaş."}
+              : "Bugün henüz paylaşım yok."}
           </span>
           <ChevronRight />
         </button>
         <button onClick={() => go({ board: "confession", sort: "new" })}>
-          <VenetianMask />
+          <EyeOff />
           <span>
-            <strong>{boards.confession}</strong>İçinde kalanları anonim anlat.
+            <strong>{boards.confession}</strong>Anonim gönderileri gör.
           </span>
           <ChevronRight />
         </button>
         <button onClick={() => go({ category: 12, sort: "new" })}>
-          <PartyPopper />
+          <CircleCheck />
           <span>
-            <strong>İş Buldum Duvarı</strong>İşe girenlerin hikâyelerini oku.
+            <strong>İş bulanlar</strong>İşe girenlerin hikâyelerini oku.
           </span>
           <ChevronRight />
         </button>
@@ -207,15 +199,15 @@ export function EmptyFeed({ feed }: { feed: Feed }) {
     return {
       review: "Henüz değerlendirme yok. İlk şirket yorumunu sen yaz.",
       rejection: "Henüz ret maili paylaşılmadı.",
-      confession: "İlk itirafını anonim paylaşabilirsin.",
-      discussion: "Bugünün tartışmasını ilk sen başlat.",
-      interview: "Bu haftanın sorusunu ilk sen yanıtla.",
+      confession: "Henüz anonim gönderi yok.",
+      discussion: "Bu soruya henüz yanıt verilmedi.",
+      interview: "Bu soruya henüz yanıt verilmedi.",
     }[feed.board];
   return (
     <>
       {feed.category === 12
-        ? "İlk iş bulma hikâyesini sen paylaş."
-        : "Henüz gönderi yok. İlk sözü sen al."}
+        ? "Henüz iş bulma hikâyesi paylaşılmadı."
+        : "Henüz gönderi yok."}
       <button
         className="secondary"
         onClick={() =>

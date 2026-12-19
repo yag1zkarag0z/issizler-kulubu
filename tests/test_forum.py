@@ -1206,3 +1206,32 @@ def test_ban_appeal_isolated_and_reviewed():
         else:
             assert user.get("/api/appeal").status_code == 403
             assert user.post("/api/auth/login", json=credentials).is_success
+
+
+def test_profile_query_count_and_visibility():
+    from sqlalchemy import event
+
+    owner, uid = member("profilhiz")
+    reader, rid = member("profilokur")
+    assert reader.post(f"/api/follow/{uid}").is_success
+    assert owner.put("/api/settings", json=dict(network=False, career=False)).is_success
+    reads = []
+
+    def track(conn, cursor, statement, params, ctx, many):
+        if statement.lstrip().upper().startswith("SELECT"):
+            reads.append(1)
+
+    event.listen(engine, "before_cursor_execute", track)
+    try:
+        response = owner.get(f"/api/users/{uid}")
+        assert response.json()["followers"] == 1 and len(reads) <= 2
+        reads.clear()
+        response = reader.get("/api/users/@profilhiz")
+        assert response.json()["followers"] is None and len(reads) <= 2
+        reads.clear()
+        response = TestClient(app).get(f"/api/users/{uid}")
+        assert not response.json()["network"] and len(reads) == 1
+    finally:
+        event.remove(engine, "before_cursor_execute", track)
+    assert owner.put("/api/filters/" + str(rid) + "?mode=block").is_success
+    assert reader.get(f"/api/users/{uid}").status_code == 404

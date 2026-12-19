@@ -75,13 +75,22 @@ def session_user(request, db):
     cookie = request.cookies.get("ik_session")
     if not cookie:
         return None
-    session = db.get(Login, digest(cookie))
-    if session and session.expires > now():
-        u = db.get(User, session.user)
-        if u and not u.banned and not suspended(db, u):
-            if now() - u.active > 120:
-                u.active = now()
-            return u
+    clock = now()
+    u = (
+        db.query(User)
+        .join(Login, Login.user == User.id)
+        .outerjoin(Suspension, Suspension.user == User.id)
+        .filter(
+            Login.digest == digest(cookie),
+            Login.expires > clock,
+            User.banned.is_(False),
+            Suspension.until.is_(None) | (Suspension.until <= clock),
+        )
+        .one_or_none()
+    )
+    if u and clock - u.active > 120:
+        u.active = clock
+    return u
 
 
 def current(request: Request, db=DB):

@@ -1,6 +1,6 @@
 .brand img {
-  width: 46px;
-  height: 46px;
+  width: 38px;
+  height: 38px;
 }
 .left nav .drawerLogin {
   display: none;
@@ -115,6 +115,9 @@ main .card {
   font-weight: 650;
   text-align: left;
 }
+.dailyLink {
+  padding-block: 16px;
+}
 .dailyLink button:first-child {
   min-width: 0;
   flex: 1;
@@ -126,10 +129,10 @@ main .card {
 }
 .dailyLink span {
   display: grid;
-  gap: 1px;
-  font-weight: 480;
-  color: var(--text);
-  font-size: 13px;
+  gap: 3px;
+  font-weight: 550;
+  color: var(--ink);
+  font-size: 15px;
 }
 .dailyLink strong {
   color: var(--accent);
@@ -137,6 +140,8 @@ main .card {
   font-weight: 700;
 }
 .dailyLink button:last-child {
+  color: var(--muted);
+  font-weight: 500;
   gap: 1px;
 }
 .dailyLink button:hover span,
@@ -148,11 +153,11 @@ main .card {
 .suggestionBar {
   padding-block: 7px;
 }
-.suggestionBar span {
+.suggestionBar button > span {
   display: flex;
   padding-left: 7px;
 }
-.suggestionBar span img {
+.suggestionBar .monogram {
   border: 2px solid var(--paper);
   margin-left: -7px;
 }
@@ -180,6 +185,9 @@ main .card {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   margin: 14px 0 8px;
 }
+.clubPulse dl:has(> :nth-child(3):last-child) {
+  grid-template-columns: 0.7fr 1fr 1.4fr;
+}
 .clubPulse dl div {
   display: flex;
   flex-direction: column-reverse;
@@ -200,11 +208,10 @@ main .card {
   letter-spacing: -0.035em;
 }
 .clubPulse button {
-  border-top: 1px solid var(--line);
-  margin-top: 13px;
-  padding-top: 12px;
+  margin-top: 14px;
+  padding-top: 6px;
   width: 100%;
-  color: var(--success-text);
+  color: var(--text);
 }
 .clubPulse button svg:last-child {
   margin-left: auto;
@@ -322,6 +329,9 @@ main .card {
   .dailyLink span {
     font-size: 12.5px;
   }
+  .dailyLink {
+    padding-block: 16px;
+  }
   .dailyLink button:first-child {
     gap: 7px;
   }
@@ -357,4 +367,32 @@ main .card {
     animation: none;
     visibility: visible;
   }
+}
+
+.profileSkeleton,
+.postSkeleton {
+  display: grid;
+  gap: 10px;
+  padding-block: 16px;
+}
+.profileSkeleton {
+  grid-template-columns: 68px 1fr;
+  align-items: center;
+}
+.profileSkeleton i {
+  grid-row: span 2;
+  background: var(--soft);
+  border-radius: 50%;
+  height: 68px;
+}
+.profileSkeleton span,
+.postSkeleton span {
+  background: var(--soft);
+  height: 13px;
+  border-radius: 4px;
+  width: 65%;
+}
+.profileSkeleton span:last-child,
+.postSkeleton span:last-child {
+  width: 40%;
 }

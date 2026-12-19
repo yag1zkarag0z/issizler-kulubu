@@ -11,10 +11,9 @@ import {
   Sun,
   Moon,
   Search,
-  Feather,
+  SquarePen,
   Hash,
-  Smile,
-  VenetianMask,
+  EyeOff,
   Menu,
   X,
   ChevronDown,
@@ -136,8 +135,8 @@ function Left({
             )
           }
         >
-          <Feather size={20} />
-          {feed.board ? boardAction[feed.board] : "Gönderi Yaz"}
+          <SquarePen size={20} />
+          {feed.board ? boardAction[feed.board] : "Gönderi yaz"}
         </button>
         {home.me && (
           <button
@@ -228,7 +227,7 @@ function Header({ feed, showDrawer }: { feed: Feed; showDrawer: () => void }) {
             aria-label="Toplulukta ara"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Kulüpte ara…"
+            placeholder="Gönderi veya kullanıcı ara"
           />
           {q || searching ? (
             <button
@@ -349,10 +348,7 @@ function Right() {
       <Trends />
       <Pulse />
       <section className="panel poll">
-        <h2>
-          <ChartNoAxesColumn />
-          Günün Anketi
-        </h2>
+        <h2>Günün anketi</h2>
         <h3>{poll.question}</h3>
         {poll.options.map((option, i) => {
           const percent = Math.round((poll.counts[i] * 100) / (sum || 1));
@@ -455,21 +451,15 @@ function Composer({ category }: { category: number }) {
     });
   return (
     <section className="composer">
-      {home.me && !anon ? (
-        <Avatar user={home.me} size={46} />
-      ) : (
-        <div className="guest">
-          {anon ? <VenetianMask /> : <img src="/icon.png" alt="" />}
-        </div>
-      )}
+      <Avatar user={anon ? null : home.me} size={40} />
       <div className="writing">
         <textarea
           ref={field}
           value={draft}
           placeholder={
             category === 12
-              ? "İşi nasıl buldun? Hikâyeni paylaş…"
-              : home.club?.placeholder || "İşsizlik nasıl gidiyor?"
+              ? "İşe alım sürecini anlat…"
+              : "Ne paylaşmak istersin?"
           }
           aria-label="Kısa gönderi"
           rows={1}
@@ -489,28 +479,20 @@ function Composer({ category }: { category: number }) {
         )}
         {anon && (
           <small className="anonHint">
-            Anonim mod açık. Adın ve profilin gizlenir. Hesap bağlantısı
-            moderasyon için saklanır.
+            Adın diğer üyelere görünmez. Gönderi, moderasyon için hesabınla
+            ilişkilendirilir.
           </small>
         )}
         <div className="writeTools">
-          {(
-            [
-              ["emoji", "Emoji ekle", Smile],
-              ["tag", "Etiket ekle", Hash],
-            ] as const
-          ).map(([key, label, Icon]) => (
-            <button
-              className="icon"
-              key={key}
-              aria-label={label}
-              title={label}
-              aria-expanded={picker === key}
-              onClick={() => show(picker === key ? "" : key)}
-            >
-              <Icon />
-            </button>
-          ))}
+          <button
+            className="icon"
+            aria-label="Etiket ekle"
+            title="Etiket ekle"
+            aria-expanded={picker === "tag"}
+            onClick={() => show(picker ? "" : "tag")}
+          >
+            <Hash />
+          </button>
           <button
             className="icon"
             aria-expanded={!!options.length}
@@ -529,7 +511,7 @@ function Composer({ category }: { category: number }) {
             onClick={() => patch({ anon: !anon })}
             title="Takma adını gizle"
           >
-            <VenetianMask size={19} />
+            <EyeOff size={19} />
             Anonim
           </button>
           <button
@@ -548,37 +530,17 @@ function Composer({ category }: { category: number }) {
         )}
         {picker && (
           <div className="picklist">
-            {(picker === "emoji"
-              ? [
-                  "🫠",
-                  "🥹",
-                  "😂",
-                  "💜",
-                  "🎉",
-                  "🤞",
-                  "😭",
-                  "☕",
-                  "😅",
-                  "🫂",
-                  "🙃",
-                  "💼",
-                ]
-              : [
-                  "#İşsizlikGünlüğü",
-                  "#İşArıyorum",
-                  "#Mülakat",
-                  "#YeniMezun",
-                  "#İşBuldum",
-                ]
-            ).map((t) => (
+            {[
+              "#İşsizlikGünlüğü",
+              "#İşArıyorum",
+              "#Mülakat",
+              "#YeniMezun",
+              "#İşBuldum",
+            ].map((t) => (
               <button
                 key={t}
                 onClick={() =>
-                  add(
-                    picker === "emoji"
-                      ? t
-                      : (draft && !/\s$/.test(draft) ? " " : "") + t + " ",
-                  )
+                  add((draft && !/\s$/.test(draft) ? " " : "") + t + " ")
                 }
               >
                 {t}
@@ -851,7 +813,7 @@ export default function FeedPage() {
         ? "Kaydedilenler"
         : feed.category >= 0
           ? feed.category === 12
-            ? "İş Buldum Duvarı"
+            ? "İş bulanlar"
             : cats[feed.category][0]
           : "Topluluk Akışı";
   return (
@@ -1098,7 +1060,7 @@ export default function FeedPage() {
             )
           }
         >
-          <Feather />
+          <SquarePen />
         </button>
         <button
           aria-label="Bildirimler"

@@ -26,10 +26,8 @@ try {
   const brand = page.locator(".top .brand img");
   await brand.evaluate((img) => img.decode());
   assert.equal(await brand.getAttribute("src"), "/icon.png");
-  assert.equal(
-    await page.locator(".guest img").getAttribute("src"),
-    "/icon.png",
-  );
+  await page.locator(".composer .monogram").waitFor();
+  assert.equal(await page.locator(".composer img").count(), 0);
   for (const [width, height] of [
     [320, 700],
     [768, 920],
